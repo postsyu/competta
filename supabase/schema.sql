@@ -1,0 +1,1176 @@
+-- =====================================================================
+-- Competta（ゴルフコンペアプリ 公開版）データベース定義
+-- Supabase の SQL Editor に貼り付けて実行する。何度実行しても壊れない（既存データは残る）
+--
+-- 方針（要件定義書 6〜7章）
+--  * テーブルはすべて app スキーマ（Supabase の API からは直接見えない。RLS有効・ポリシーなし）
+--  * 画面からの操作はすべて public.api_* 関数（SECURITY DEFINER）経由
+--  * 主催者：Supabase Auth（Googleログイン）。関数の中で auth.uid() / auth.jwt() で本人確認
+--  * 参加者：招待URL＋（任意で）コンペ共通パスワードで入り、コンペ単位の独自トークンを持つ
+--  * 全体管理者のメールアドレスはこのファイルに書かない（SQL Editor で app.settings に直接登録）
+-- =====================================================================
+
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+create schema if not exists app;
+
+-- ---------------------------------------------------------------------
+-- テーブル
+-- ---------------------------------------------------------------------
+
+-- 全体設定（1行だけ）。上限値はここを書き換えれば変えられる
+create table if not exists app.settings (
+  id                    boolean primary key default true check (id),
+  recruiting            boolean not null default true,     -- 主催者の新規登録を受け付けるか
+  max_organizers        int  not null default 100,
+  max_open_compes       int  not null default 10,          -- 主催者1人あたりの準備中・開催中コンペ
+  max_members           int  not null default 100,         -- 1コンペの参加者
+  max_groups            int  not null default 30,
+  max_custom_penalties  int  not null default 10,
+  max_compes_per_day    int  not null default 20,          -- 主催者1人あたりのコンペ作成数（日本時間の1日）
+  admin_emails          text[] not null default '{}',      -- 全体管理者（SQL Editor で登録）
+  terms_version         text not null default '2026-12-01',
+  contact_enabled       boolean not null default false,
+  contact_url           text not null default ''
+);
+insert into app.settings (id) values (true) on conflict (id) do nothing;
+
+-- 主催者（Supabase Auth のユーザーと1対1）
+create table if not exists app.organizers (
+  id             uuid primary key references auth.users(id) on delete cascade,
+  display_name   text not null check (char_length(display_name) between 1 and 40),
+  email          text not null default '',
+  status         text not null default 'active' check (status in ('active', 'suspended')),
+  terms_version  text not null,
+  agreed_at      timestamptz not null default now(),
+  created_at     timestamptz not null default now(),
+  last_login_at  timestamptz not null default now()
+);
+
+create table if not exists app.competitions (
+  id                 uuid primary key default gen_random_uuid(),
+  owner_id           uuid not null references app.organizers(id) on delete cascade,
+  name               text not null check (char_length(name) between 1 and 80),
+  event_date         date not null,
+  course             text not null default '' check (char_length(course) <= 80),
+  status             text not null default 'preparing' check (status in ('preparing', 'active', 'finished')),
+  local_rules        text not null default '' check (char_length(local_rules) <= 2000),
+  public_token       text not null unique,       -- ダッシュボードURL用
+  invite_token       text not null unique,       -- 招待URL用
+  invite_version     int  not null default 1,    -- 招待URLを再発行すると増え、古い参加トークンが無効になる
+  join_mode          text not null default 'password' check (join_mode in ('password', 'none')),
+  -- 共通パスワードは主催者が案内文で再表示できるよう、そのまま保存する（app スキーマ内。主催者にだけ返す）
+  join_password      text not null default '' check (char_length(join_password) <= 20),
+  version            bigint not null default 1,
+  show_longest       boolean not null default true,
+  show_nearest       boolean not null default true,
+  hidden_penalties   text[] not null default '{}',
+  olympic_enabled    boolean not null default false,
+  olympic_sand       boolean not null default true,
+  olympic_kuzutetsu  boolean not null default true,
+  created_at         timestamptz not null default now()
+);
+create index if not exists competitions_owner_idx on app.competitions(owner_id);
+create index if not exists competitions_event_date_idx on app.competitions(event_date);
+
+create table if not exists app.groups (
+  id          uuid primary key default gen_random_uuid(),
+  compe_id    uuid not null references app.competitions(id) on delete cascade,
+  number      int  not null check (number between 1 and 99),
+  start_time  text not null default '' check (char_length(start_time) <= 10),
+  olympic_on  boolean not null default true,
+  unique (compe_id, number)
+);
+
+-- 参加者（名前だけ。アカウントは持たない）
+create table if not exists app.members (
+  id        uuid primary key default gen_random_uuid(),
+  compe_id  uuid not null references app.competitions(id) on delete cascade,
+  name      text not null check (char_length(name) between 1 and 10),
+  group_id  uuid references app.groups(id) on delete set null,
+  sort      int  not null default 0,
+  unique (compe_id, name)
+);
+create index if not exists members_compe_idx on app.members(compe_id);
+
+-- 参加者のログイン（トークンは sha256 で保存）。有効期限は開催日から毎回計算する
+create table if not exists app.member_sessions (
+  token_hash      text primary key,
+  compe_id        uuid not null references app.competitions(id) on delete cascade,
+  member_id       uuid not null references app.members(id) on delete cascade,
+  invite_version  int  not null,
+  created_at      timestamptz not null default now()
+);
+create index if not exists member_sessions_compe_idx on app.member_sessions(compe_id);
+
+-- 共通パスワードの総当たり対策（コンペ単位、F-19）
+create table if not exists app.join_attempts (
+  compe_id      uuid primary key references app.competitions(id) on delete cascade,
+  consecutive   int  not null default 0,
+  total         int  not null default 0,
+  locked_until  timestamptz,
+  blocked       boolean not null default false
+);
+
+create table if not exists app.hole_settings (
+  compe_id  uuid not null references app.competitions(id) on delete cascade,
+  hole      int  not null check (hole between 1 and 18),
+  kind      text not null check (kind in ('english', 'longest', 'nearest')),
+  primary key (compe_id, hole, kind)
+);
+
+-- compe_id が null の行は全コンペ共通の標準の罰
+create table if not exists app.penalty_types (
+  id            uuid primary key default gen_random_uuid(),
+  compe_id      uuid references app.competitions(id) on delete cascade,
+  code          text unique,
+  name          text not null check (char_length(name) between 1 and 30),
+  sort          int  not null default 0,
+  english_only  boolean not null default false,
+  hidden        boolean not null default false
+);
+
+-- updated_by は入力した人の名前（参加者名、または「主催者」）をそのまま残す
+create table if not exists app.penalty_counts (
+  compe_id         uuid not null references app.competitions(id) on delete cascade,
+  member_id        uuid not null references app.members(id) on delete cascade,
+  hole             int  not null check (hole between 1 and 18),
+  penalty_type_id  uuid not null references app.penalty_types(id) on delete cascade,
+  count            int  not null default 0 check (count >= 0),
+  updated_by       text not null default '',
+  updated_at       timestamptz not null default now(),
+  primary key (compe_id, member_id, hole, penalty_type_id)
+);
+
+create table if not exists app.contest_leaders (
+  compe_id    uuid not null references app.competitions(id) on delete cascade,
+  hole        int  not null check (hole between 1 and 18),
+  kind        text not null check (kind in ('longest', 'nearest')),
+  member_id   uuid references app.members(id) on delete set null,
+  updated_by  text not null default '',
+  updated_at  timestamptz not null default now(),
+  primary key (compe_id, hole, kind)
+);
+
+-- state: diamond＝グリーン外からチップイン / ranked＝遠い順の順位あり / giveup＝ギブアップ
+create table if not exists app.olympic_results (
+  compe_id    uuid not null references app.competitions(id) on delete cascade,
+  hole        int  not null check (hole between 1 and 18),
+  member_id   uuid not null references app.members(id) on delete cascade,
+  state       text not null check (state in ('diamond', 'ranked', 'giveup')),
+  rank        int  check (rank between 1 and 4),
+  made        boolean not null default false,
+  sand        boolean not null default false,
+  updated_by  text not null default '',
+  updated_at  timestamptz not null default now(),
+  primary key (compe_id, hole, member_id)
+);
+
+-- 入力ログ。参加者が削除・改名されても読めるよう、名前をそのまま残す
+create table if not exists app.audit_logs (
+  id           bigserial primary key,
+  compe_id     uuid not null references app.competitions(id) on delete cascade,
+  at           timestamptz not null default now(),
+  actor_name   text not null default '',
+  target_name  text,
+  hole         int,
+  item         text not null,
+  before_val   text,
+  after_val    text
+);
+create index if not exists audit_logs_compe_idx on app.audit_logs(compe_id, at desc);
+
+-- 標準の罰（全コンペ共通）
+insert into app.penalty_types (compe_id, code, name, sort, english_only) values
+  (null, 'pond',    '池ポチャ',     10, false),
+  (null, 'ob',      'OB',           20, false),
+  (null, 'putt3',   '3パット',      30, false),
+  (null, 'english', '英語禁止発話', 40, true)
+on conflict (code) do nothing;
+
+-- RLS を有効化（ポリシーなし＝API から直接は一切読めない）
+do $$
+declare t text;
+begin
+  foreach t in array array['settings', 'organizers', 'competitions', 'groups', 'members', 'member_sessions',
+                           'join_attempts', 'hole_settings', 'penalty_types', 'penalty_counts',
+                           'contest_leaders', 'olympic_results', 'audit_logs'] loop
+    execute format('alter table app.%I enable row level security', t);
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 内部用の関数（app スキーマ、画面からは呼べない）
+-- ---------------------------------------------------------------------
+create or replace function app.err(p_code text) returns void
+language plpgsql as $$
+begin
+  raise exception '%', p_code using errcode = 'P0001';
+end $$;
+
+create or replace function app.hash_token(p_token text) returns text
+language sql immutable as $$
+  select encode(extensions.digest(coalesce(p_token, ''), 'sha256'), 'hex')
+$$;
+
+create or replace function app.new_token(p_bytes int default 24) returns text
+language sql volatile as $$
+  select encode(extensions.gen_random_bytes(p_bytes), 'hex')
+$$;
+
+-- 数字4桁の共通パスワード
+create or replace function app.new_join_password() returns text
+language sql volatile as $$
+  select lpad((((get_byte(b, 0) << 16) | (get_byte(b, 1) << 8) | get_byte(b, 2)) % 10000)::text, 4, '0')
+    from (select extensions.gen_random_bytes(3) as b) x
+$$;
+
+create or replace function app.today_jst() returns date
+language sql stable as $$
+  select (now() at time zone 'Asia/Tokyo')::date
+$$;
+
+create or replace function app.cfg() returns app.settings
+language sql stable security definer set search_path = app, public, extensions as $$
+  select * from app.settings where id
+$$;
+
+-- 参加者のログインが使える最終日（開催日の3日後。この日の23:59 日本時間まで）
+create or replace function app.member_last_day(c app.competitions) returns date
+language sql immutable as $$
+  select c.event_date + 3
+$$;
+
+create or replace function app.get_compe(p_id uuid) returns app.competitions
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  select * into c from app.competitions where id = p_id;
+  if not found then perform app.err('not_found'); end if;
+  return c;
+end $$;
+
+create or replace function app.bump(p_compe uuid) returns bigint
+language sql security definer set search_path = app, public, extensions as $$
+  update app.competitions set version = version + 1 where id = p_compe returning version
+$$;
+
+-- 全体管理者か（Googleでログインし、メールが admin_emails に入っている）
+create or replace function app.is_admin() returns boolean
+language sql stable security definer set search_path = app, public, extensions as $$
+  select auth.uid() is not null
+     and coalesce(auth.jwt()->'app_metadata'->>'provider', '') = 'google'
+     and lower(coalesce(auth.jwt()->>'email', '')) <> ''
+     and lower(auth.jwt()->>'email') = any(select lower(x) from unnest((app.cfg()).admin_emails) x)
+$$;
+
+-- ログイン中の主催者（有効な人だけ）
+create or replace function app.require_organizer() returns app.organizers
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare o app.organizers;
+begin
+  if auth.uid() is null then perform app.err('not_authenticated'); end if;
+  select * into o from app.organizers where id = auth.uid();
+  if not found then perform app.err('not_registered'); end if;
+  if o.status <> 'active' then perform app.err('suspended'); end if;
+  return o;
+end $$;
+
+create or replace function app.require_admin() returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+begin
+  if not app.is_admin() then perform app.err('forbidden'); end if;
+end $$;
+
+-- 自分のコンペを取り出す（他人のコンペは forbidden）
+create or replace function app.own_compe(p_id uuid) returns app.competitions
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare o app.organizers; c app.competitions;
+begin
+  o := app.require_organizer();
+  c := app.get_compe(p_id);
+  if c.owner_id <> o.id then perform app.err('forbidden'); end if;
+  return c;
+end $$;
+
+-- 入力する人。参加トークンがあれば参加者、なければログイン中の主催者（自分のコンペのみ）
+--   kind: 'owner' | 'member'、name: ログに残す名前
+do $$
+begin
+  if not exists (select 1 from pg_type t join pg_namespace n on n.oid = t.typnamespace
+                  where n.nspname = 'app' and t.typname = 'actor') then
+    create type app.actor as (kind text, member_id uuid, name text);
+  end if;
+end $$;
+
+create or replace function app.resolve_actor(p_compe app.competitions, p_token text) returns app.actor
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare a app.actor; s app.member_sessions; m app.members; o app.organizers;
+begin
+  if p_token is not null and p_token <> '' then
+    select * into s from app.member_sessions where token_hash = app.hash_token(p_token);
+    if not found or s.compe_id <> p_compe.id or s.invite_version <> p_compe.invite_version
+       or app.today_jst() > app.member_last_day(p_compe) then
+      perform app.err('not_authenticated');
+    end if;
+    select * into m from app.members where id = s.member_id;
+    a.kind := 'member'; a.member_id := m.id; a.name := m.name;
+    return a;
+  end if;
+  if auth.uid() is null then perform app.err('not_authenticated'); end if;
+  o := app.require_organizer();
+  if p_compe.owner_id <> o.id then perform app.err('forbidden'); end if;
+  a.kind := 'owner'; a.member_id := null; a.name := '主催者（' || o.display_name || '）';
+  return a;
+end $$;
+
+-- 入力画面とダッシュボードで使う「コンペの中身」
+create or replace function app.compe_body(c app.competitions) returns jsonb
+language sql stable security definer set search_path = app, public, extensions as $$
+  select jsonb_build_object(
+    'groups', coalesce((
+      select jsonb_agg(jsonb_build_object('id', g.id, 'number', g.number, 'start_time', g.start_time,
+                                          'olympic_on', g.olympic_on)
+                       order by g.number)
+        from app.groups g where g.compe_id = c.id), '[]'::jsonb),
+    'players', coalesce((
+      select jsonb_agg(jsonb_build_object('member_id', m.id, 'name', m.name, 'group_id', m.group_id)
+                       order by g.number nulls last, m.sort, m.name)
+        from app.members m
+        left join app.groups g on g.id = m.group_id
+       where m.compe_id = c.id), '[]'::jsonb),
+    'penalty_types', coalesce((
+      select jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'english_only', t.english_only,
+                                          'custom', t.compe_id is not null,
+                                          'visible', case when t.compe_id is null
+                                                          then not (t.code = any(c.hidden_penalties))
+                                                          else not t.hidden end)
+                       order by t.sort, t.name)
+        from app.penalty_types t where t.compe_id is null or t.compe_id = c.id), '[]'::jsonb),
+    'holes', jsonb_build_object(
+      'english', coalesce((select jsonb_agg(h.hole order by h.hole) from app.hole_settings h
+                            where h.compe_id = c.id and h.kind = 'english'), '[]'::jsonb),
+      'longest', coalesce((select jsonb_agg(h.hole order by h.hole) from app.hole_settings h
+                            where h.compe_id = c.id and h.kind = 'longest'), '[]'::jsonb),
+      'nearest', coalesce((select jsonb_agg(h.hole order by h.hole) from app.hole_settings h
+                            where h.compe_id = c.id and h.kind = 'nearest'), '[]'::jsonb)),
+    'counts', coalesce((
+      select jsonb_agg(jsonb_build_object('member_id', pc.member_id, 'hole', pc.hole,
+                                          'type_id', pc.penalty_type_id, 'count', pc.count,
+                                          'updated_by', pc.updated_by))
+        from app.penalty_counts pc where pc.compe_id = c.id and pc.count > 0), '[]'::jsonb),
+    'leaders', coalesce((
+      select jsonb_agg(jsonb_build_object('hole', l.hole, 'kind', l.kind, 'member_id', l.member_id,
+                                          'updated_by', l.updated_by))
+        from app.contest_leaders l where l.compe_id = c.id), '[]'::jsonb),
+    'display', jsonb_build_object('longest', c.show_longest, 'nearest', c.show_nearest),
+    'olympic', jsonb_build_object('enabled', c.olympic_enabled, 'sand', c.olympic_sand,
+                                  'kuzutetsu', c.olympic_kuzutetsu),
+    'olympic_results', coalesce((
+      select jsonb_agg(jsonb_build_object('member_id', o.member_id, 'hole', o.hole, 'state', o.state,
+                                          'rank', o.rank, 'made', o.made, 'sand', o.sand,
+                                          'updated_by', o.updated_by))
+        from app.olympic_results o where o.compe_id = c.id), '[]'::jsonb)
+  )
+$$;
+
+create or replace function app.compe_summary(c app.competitions) returns jsonb
+language sql stable security definer set search_path = app, public, extensions as $$
+  select jsonb_build_object(
+    'id', c.id, 'name', c.name, 'event_date', c.event_date, 'course', c.course, 'status', c.status,
+    'delete_on', (c.event_date + interval '1 year')::date,
+    'members', (select count(*) from app.members m where m.compe_id = c.id))
+$$;
+
+-- 準備中・開催中のコンペ数
+create or replace function app.open_compe_count(p_owner uuid) returns int
+language sql stable security definer set search_path = app, public, extensions as $$
+  select count(*)::int from app.competitions where owner_id = p_owner and status in ('preparing', 'active')
+$$;
+
+-- 主催者の新規登録を受け付けているか
+create or replace function app.recruiting_open() returns boolean
+language sql stable security definer set search_path = app, public, extensions as $$
+  select (app.cfg()).recruiting and (select count(*) from app.organizers) < (app.cfg()).max_organizers
+$$;
+
+-- 毎日の自動削除（F-38〜F-41）
+create or replace function app.cleanup() returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare v_compes int; v_sessions int; v_orgs int;
+begin
+  -- 開催日の1年後を過ぎたコンペ（関連データは cascade で消える）
+  delete from app.competitions where event_date + interval '1 year' < app.today_jst();
+  get diagnostics v_compes = row_count;
+  -- 期限切れの参加者ログイン
+  delete from app.member_sessions s using app.competitions c
+   where c.id = s.compe_id
+     and (app.today_jst() > app.member_last_day(c) or s.invite_version <> c.invite_version);
+  get diagnostics v_sessions = row_count;
+  -- 最後のログインから1年たち、コンペが残っていない主催者（全体管理者は除く）
+  delete from auth.users u
+   using app.organizers o
+   where o.id = u.id
+     and o.last_login_at < now() - interval '1 year'
+     and not exists (select 1 from app.competitions c where c.owner_id = o.id)
+     and not (lower(o.email) = any(select lower(x) from unnest((app.cfg()).admin_emails) x));
+  get diagnostics v_orgs = row_count;
+  return jsonb_build_object('competitions', v_compes, 'member_sessions', v_sessions, 'organizers', v_orgs);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 公開情報（ログイン不要）
+-- ---------------------------------------------------------------------
+create or replace function public.api_public_settings() returns jsonb
+language sql stable security definer set search_path = app, public, extensions as $$
+  select jsonb_build_object(
+    'recruiting_open', app.recruiting_open(),
+    'terms_version', (app.cfg()).terms_version,
+    'contact_url', case when (app.cfg()).contact_enabled then (app.cfg()).contact_url else '' end)
+$$;
+
+-- ---------------------------------------------------------------------
+-- 主催者のアカウント
+-- ---------------------------------------------------------------------
+
+-- ログイン直後に呼ぶ。登録状況を返し、最終ログイン日時を更新する
+create or replace function public.api_organizer_me() returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare o app.organizers;
+begin
+  if auth.uid() is null then perform app.err('not_authenticated'); end if;
+  select * into o from app.organizers where id = auth.uid();
+  if not found then
+    return jsonb_build_object('status', 'unregistered', 'is_admin', app.is_admin(),
+                              'recruiting_open', app.recruiting_open() or app.is_admin(),
+                              'terms_version', (app.cfg()).terms_version,
+                              'suggested_name', left(coalesce(auth.jwt()->'user_metadata'->>'full_name',
+                                                              auth.jwt()->'user_metadata'->>'name', ''), 40));
+  end if;
+  update app.organizers set last_login_at = now(), email = coalesce(auth.jwt()->>'email', email)
+   where id = o.id;
+  return jsonb_build_object('status', o.status, 'is_admin', app.is_admin(),
+                            'organizer', jsonb_build_object('id', o.id, 'display_name', o.display_name,
+                                                            'email', o.email));
+end $$;
+
+-- 主催者登録（規約に同意）。全体管理者は募集停止中・上限でも登録できる
+create or replace function public.api_register_organizer(p_display_name text, p_terms_version text) returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+begin
+  if auth.uid() is null then perform app.err('not_authenticated'); end if;
+  if exists (select 1 from app.organizers where id = auth.uid()) then perform app.err('already_registered'); end if;
+  if char_length(trim(coalesce(p_display_name, ''))) not between 1 and 40 then perform app.err('invalid_input'); end if;
+  if p_terms_version is distinct from (app.cfg()).terms_version then perform app.err('terms_outdated'); end if;
+  -- 同時登録で上限を超えないよう、設定行をロックしてから数える
+  perform 1 from app.settings where id for update;
+  if not app.is_admin() and not app.recruiting_open() then perform app.err('recruiting_closed'); end if;
+  insert into app.organizers (id, display_name, email, terms_version)
+  values (auth.uid(), trim(p_display_name), coalesce(auth.jwt()->>'email', ''), p_terms_version);
+end $$;
+
+create or replace function public.api_update_organizer(p_display_name text) returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare o app.organizers;
+begin
+  o := app.require_organizer();
+  if char_length(trim(coalesce(p_display_name, ''))) not between 1 and 40 then perform app.err('invalid_input'); end if;
+  update app.organizers set display_name = trim(p_display_name) where id = o.id;
+end $$;
+
+-- 退会：主催者のコンペと関連データ、Supabase Auth のユーザーをすべて削除する
+-- 停止中の主催者も退会はできる
+create or replace function public.api_delete_organizer() returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+begin
+  if auth.uid() is null then perform app.err('not_authenticated'); end if;
+  if not exists (select 1 from app.organizers where id = auth.uid()) then perform app.err('not_registered'); end if;
+  delete from auth.users where id = auth.uid();
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 主催者のコンペ管理
+-- ---------------------------------------------------------------------
+create or replace function public.api_my_competitions() returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare o app.organizers;
+begin
+  o := app.require_organizer();
+  return jsonb_build_object(
+    'competitions', coalesce((
+      select jsonb_agg(app.compe_summary(c) order by c.event_date desc, c.created_at desc)
+        from app.competitions c where c.owner_id = o.id), '[]'::jsonb),
+    'open_count', app.open_compe_count(o.id),
+    'max_open', (app.cfg()).max_open_compes);
+end $$;
+
+create or replace function public.api_create_competition(p_name text, p_event_date date, p_course text) returns uuid
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare o app.organizers; v_id uuid; s app.settings := app.cfg();
+begin
+  o := app.require_organizer();
+  if char_length(trim(coalesce(p_name, ''))) not between 1 and 80 or p_event_date is null
+     or char_length(trim(coalesce(p_course, ''))) > 80 then
+    perform app.err('invalid_input');
+  end if;
+  -- 同じ主催者の同時作成で上限を超えないようにロック
+  perform 1 from app.organizers where id = o.id for update;
+  if app.open_compe_count(o.id) >= s.max_open_compes then perform app.err('limit_open_compes'); end if;
+  if (select count(*) from app.competitions
+       where owner_id = o.id and (created_at at time zone 'Asia/Tokyo')::date = app.today_jst())
+     >= s.max_compes_per_day then
+    perform app.err('limit_daily_compes');
+  end if;
+  insert into app.competitions (owner_id, name, event_date, course, public_token, invite_token, join_password)
+  values (o.id, trim(p_name), p_event_date, trim(coalesce(p_course, '')),
+          app.new_token(18), app.new_token(18), app.new_join_password())
+  returning id into v_id;
+  return v_id;
+end $$;
+
+create or replace function public.api_delete_competition(p_id uuid) returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  c := app.own_compe(p_id);
+  delete from app.competitions where id = c.id;
+end $$;
+
+create or replace function public.api_get_competition_admin(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions; j app.join_attempts;
+begin
+  c := app.own_compe(p_id);
+  select * into j from app.join_attempts where compe_id = c.id;
+  return jsonb_build_object(
+    'id', c.id, 'name', c.name, 'event_date', c.event_date, 'course', c.course,
+    'status', c.status, 'local_rules', c.local_rules, 'public_token', c.public_token,
+    'invite_token', c.invite_token, 'join_mode', c.join_mode, 'join_password', c.join_password,
+    'join_blocked', coalesce(j.blocked, false),
+    'member_last_day', app.member_last_day(c),
+    'delete_on', (c.event_date + interval '1 year')::date,
+    'groups', coalesce((
+      select jsonb_agg(jsonb_build_object('number', g.number, 'start_time', g.start_time) order by g.number)
+        from app.groups g where g.compe_id = c.id), '[]'::jsonb),
+    'members', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', m.id, 'name', m.name,
+               'group', (select g.number from app.groups g where g.id = m.group_id),
+               'has_data', exists (select 1 from app.penalty_counts pc where pc.member_id = m.id and pc.count > 0)
+                        or exists (select 1 from app.olympic_results r where r.member_id = m.id)
+                        or exists (select 1 from app.contest_leaders l where l.member_id = m.id))
+             order by m.sort, m.name)
+        from app.members m where m.compe_id = c.id), '[]'::jsonb),
+    'holes', (app.compe_body(c))->'holes',
+    'custom_penalties', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', t.id, 'name', t.name, 'hidden', t.hidden,
+               'used', (select coalesce(sum(pc.count), 0) from app.penalty_counts pc where pc.penalty_type_id = t.id))
+             order by t.sort)
+        from app.penalty_types t where t.compe_id = c.id), '[]'::jsonb),
+    'standard_penalties', coalesce((
+      select jsonb_agg(jsonb_build_object('code', t.code, 'name', t.name,
+                                          'hidden', t.code = any(c.hidden_penalties)) order by t.sort)
+        from app.penalty_types t where t.compe_id is null), '[]'::jsonb),
+    'display', jsonb_build_object('longest', c.show_longest, 'nearest', c.show_nearest),
+    'olympic', jsonb_build_object('enabled', c.olympic_enabled, 'sand', c.olympic_sand,
+                                  'kuzutetsu', c.olympic_kuzutetsu),
+    'limits', jsonb_build_object('members', (app.cfg()).max_members, 'groups', (app.cfg()).max_groups,
+                                 'custom_penalties', (app.cfg()).max_custom_penalties)
+  );
+end $$;
+
+-- コンペ設定をまとめて保存
+-- p_data = { name, event_date, course, status, local_rules,
+--            groups:  [{number, start_time}],
+--            members: [{id?: uuid, name, group?: int}]   ← 並び順のとおり保存。リストにない人は削除（記録も消える）
+--            holes:   {english: [int], longest: [int], nearest: [int]},
+--            custom_penalties: [{id?: uuid, name, hidden}],
+--            display: {longest, nearest, hidden_standard: [code]},
+--            olympic: {enabled, sand, kuzutetsu} }
+create or replace function public.api_save_competition(p_id uuid, p_data jsonb) returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare
+  c app.competitions; s app.settings := app.cfg();
+  e jsonb; k text; h jsonb; i int := 0; v_id uuid; v_gid uuid; v_name text;
+  v_keep uuid[] := '{}'; v_numbers int[] := '{}'; v_status text;
+begin
+  c := app.own_compe(p_id);
+  v_status := coalesce(p_data->>'status', '');
+  if char_length(trim(coalesce(p_data->>'name', ''))) not between 1 and 80
+     or (p_data->>'event_date') is null
+     or char_length(trim(coalesce(p_data->>'course', ''))) > 80
+     or char_length(coalesce(p_data->>'local_rules', '')) > 2000
+     or v_status not in ('preparing', 'active', 'finished') then
+    perform app.err('invalid_input');
+  end if;
+  -- 終了したコンペを準備中・開催中に戻すときも上限を守る
+  if c.status = 'finished' and v_status <> 'finished'
+     and app.open_compe_count(c.owner_id) >= s.max_open_compes then
+    perform app.err('limit_open_compes');
+  end if;
+  if jsonb_array_length(coalesce(p_data->'groups', '[]')) > s.max_groups then perform app.err('limit_groups'); end if;
+  if jsonb_array_length(coalesce(p_data->'members', '[]')) > s.max_members then perform app.err('limit_members'); end if;
+  if jsonb_array_length(coalesce(p_data->'custom_penalties', '[]')) > s.max_custom_penalties then
+    perform app.err('limit_custom_penalties');
+  end if;
+
+  update app.competitions
+     set name = trim(p_data->>'name'),
+         event_date = (p_data->>'event_date')::date,
+         course = trim(coalesce(p_data->>'course', '')),
+         status = v_status,
+         local_rules = coalesce(p_data->>'local_rules', ''),
+         show_longest = coalesce((p_data->'display'->>'longest')::boolean, show_longest),
+         show_nearest = coalesce((p_data->'display'->>'nearest')::boolean, show_nearest),
+         hidden_penalties = case when p_data->'display' ? 'hidden_standard'
+                                 then coalesce((select array_agg(x) from jsonb_array_elements_text(
+                                                  p_data->'display'->'hidden_standard') x), '{}')
+                                 else hidden_penalties end,
+         olympic_enabled = coalesce((p_data->'olympic'->>'enabled')::boolean, olympic_enabled),
+         olympic_sand = coalesce((p_data->'olympic'->>'sand')::boolean, olympic_sand),
+         olympic_kuzutetsu = coalesce((p_data->'olympic'->>'kuzutetsu')::boolean, olympic_kuzutetsu)
+   where id = c.id;
+
+  -- 組：番号で更新・追加し、リストにない組は削除（その組の参加者は「組なし」になる）
+  for e in select * from jsonb_array_elements(coalesce(p_data->'groups', '[]')) loop
+    v_numbers := v_numbers || (e->>'number')::int;
+    insert into app.groups (compe_id, number, start_time)
+    values (c.id, (e->>'number')::int, trim(coalesce(e->>'start_time', '')))
+    on conflict (compe_id, number) do update set start_time = excluded.start_time;
+  end loop;
+  delete from app.groups where compe_id = c.id and not (number = any(v_numbers));
+
+  -- 参加者：id があれば更新、なければ追加。リストにない人は削除
+  -- 名前の重複は一意制約で検出する。入れ替え途中の重複を避けるため、先に仮の名前にする
+  for e in select * from jsonb_array_elements(coalesce(p_data->'members', '[]')) loop
+    if (e->>'id') is not null then
+      if not exists (select 1 from app.members where id = (e->>'id')::uuid and compe_id = c.id) then
+        perform app.err('invalid_input');
+      end if;
+      v_keep := v_keep || (e->>'id')::uuid;
+    end if;
+  end loop;
+  delete from app.members where compe_id = c.id and not (id = any(v_keep));
+  update app.members set name = left(id::text, 10) where compe_id = c.id;
+  for e in select * from jsonb_array_elements(coalesce(p_data->'members', '[]')) loop
+    i := i + 1;
+    v_name := trim(coalesce(e->>'name', ''));
+    if char_length(v_name) not between 1 and 10 then perform app.err('invalid_member_name'); end if;
+    v_gid := null;
+    if (e->>'group') is not null then
+      select id into v_gid from app.groups where compe_id = c.id and number = (e->>'group')::int;
+      if v_gid is null then perform app.err('invalid_input'); end if;
+    end if;
+    if (e->>'id') is not null then
+      update app.members set name = v_name, group_id = v_gid, sort = i where id = (e->>'id')::uuid;
+    else
+      insert into app.members (compe_id, name, group_id, sort) values (c.id, v_name, v_gid, i);
+    end if;
+  end loop;
+
+  -- 対象ホール
+  delete from app.hole_settings where compe_id = c.id;
+  foreach k in array array['english', 'longest', 'nearest'] loop
+    for h in select * from jsonb_array_elements(coalesce(p_data->'holes'->k, '[]')) loop
+      insert into app.hole_settings (compe_id, hole, kind)
+      values (c.id, (h #>> '{}')::int, k) on conflict do nothing;
+    end loop;
+  end loop;
+
+  -- オリジナル罰（リストにないものは削除。記録済みの回数も消える）
+  i := 0; v_keep := '{}';
+  for e in select * from jsonb_array_elements(coalesce(p_data->'custom_penalties', '[]')) loop
+    i := i + 1;
+    if char_length(trim(coalesce(e->>'name', ''))) not between 1 and 30 then perform app.err('invalid_input'); end if;
+    if (e->>'id') is not null
+       and exists (select 1 from app.penalty_types where id = (e->>'id')::uuid and compe_id = c.id) then
+      update app.penalty_types set name = trim(e->>'name'), sort = 100 + i,
+                                   hidden = coalesce((e->>'hidden')::boolean, false)
+       where id = (e->>'id')::uuid;
+      v_keep := v_keep || (e->>'id')::uuid;
+    else
+      insert into app.penalty_types (compe_id, name, sort, hidden)
+      values (c.id, trim(e->>'name'), 100 + i, coalesce((e->>'hidden')::boolean, false))
+      returning id into v_id;
+      v_keep := v_keep || v_id;
+    end if;
+  end loop;
+  delete from app.penalty_types where compe_id = c.id and not (id = any(v_keep));
+
+  perform app.bump(c.id);
+exception
+  when unique_violation then
+    -- 名前の重複か組番号の重複
+    if sqlerrm like '%members%' then perform app.err('duplicate_member_name'); end if;
+    perform app.err('invalid_input');
+  when foreign_key_violation then perform app.err('invalid_input');
+  when invalid_text_representation then perform app.err('invalid_input');
+  when check_violation then perform app.err('invalid_input');
+end $$;
+
+-- 参加方法（共通パスワードを使う／パスワードなし）。パスワードを変えると入力ミスの記録とロックも解除する
+create or replace function public.api_set_join(p_id uuid, p_mode text, p_password text) returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions; v_pw text := trim(coalesce(p_password, ''));
+begin
+  c := app.own_compe(p_id);
+  if p_mode not in ('password', 'none') then perform app.err('invalid_input'); end if;
+  if p_mode = 'password' and char_length(v_pw) not between 4 and 20 then perform app.err('invalid_join_password'); end if;
+  update app.competitions
+     set join_mode = p_mode,
+         join_password = case when p_mode = 'password' then v_pw else join_password end
+   where id = c.id;
+  if p_mode = 'none' or v_pw is distinct from c.join_password then
+    delete from app.join_attempts where compe_id = c.id;
+  end if;
+end $$;
+
+-- 招待URLの再発行（古いURLと、そのURLで入った参加者のログインを無効にする）
+create or replace function public.api_regenerate_invite(p_id uuid) returns text
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions; v_token text := app.new_token(18);
+begin
+  c := app.own_compe(p_id);
+  update app.competitions set invite_token = v_token, invite_version = invite_version + 1 where id = c.id;
+  delete from app.member_sessions where compe_id = c.id;
+  return v_token;
+end $$;
+
+create or replace function public.api_logs(p_compe_id uuid) returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  c := app.own_compe(p_compe_id);
+  return coalesce((
+    select jsonb_agg(row_to_json(x)::jsonb order by x.at desc, x.id desc) from (
+      select l.id, l.at, l.actor_name as actor, l.target_name as target, l.hole, l.item, l.before_val, l.after_val
+        from app.audit_logs l
+       where l.compe_id = c.id
+       order by l.at desc, l.id desc
+       limit 2000) x
+  ), '[]'::jsonb);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 参加者の参加（招待URL）
+-- ---------------------------------------------------------------------
+create or replace function app.compe_by_invite(p_invite text) returns app.competitions
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  select * into c from app.competitions where invite_token = coalesce(p_invite, '');
+  if not found then perform app.err('invite_not_found'); end if;
+  if app.today_jst() > app.member_last_day(c) then perform app.err('invite_expired'); end if;
+  return c;
+end $$;
+
+-- パスワードの確認（失敗回数を数えるので、結果は例外ではなく値で返す）
+--   戻り値：'ok' | 'wrong' | 'locked' | 'blocked'
+create or replace function app.check_join_password(c app.competitions, p_password text) returns text
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare j app.join_attempts;
+begin
+  if c.join_mode = 'none' then return 'ok'; end if;
+  insert into app.join_attempts (compe_id) values (c.id) on conflict (compe_id) do nothing;
+  select * into j from app.join_attempts where compe_id = c.id for update;
+  if j.blocked then return 'blocked'; end if;
+  if j.locked_until is not null and j.locked_until > now() then return 'locked'; end if;
+  if trim(coalesce(p_password, '')) = c.join_password then
+    update app.join_attempts set consecutive = 0, locked_until = null where compe_id = c.id;
+    return 'ok';
+  end if;
+  j.consecutive := j.consecutive + 1;
+  j.total := j.total + 1;
+  update app.join_attempts
+     set consecutive = case when j.consecutive >= 10 then 0 else j.consecutive end,
+         total = j.total,
+         locked_until = case when j.consecutive >= 10 then now() + interval '15 minutes' else locked_until end,
+         blocked = j.total >= 50
+   where compe_id = c.id;
+  if j.total >= 50 then return 'blocked'; end if;
+  if j.consecutive >= 10 then return 'locked'; end if;
+  return 'wrong';
+end $$;
+
+-- 招待URLを開いたとき：コンペの基本情報。パスワードなしのコンペなら参加者一覧も返す
+create or replace function public.api_join_info(p_invite text) returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  c := app.compe_by_invite(p_invite);
+  return jsonb_build_object(
+    'compe', jsonb_build_object('id', c.id, 'name', c.name, 'event_date', c.event_date, 'course', c.course),
+    'join_mode', c.join_mode,
+    'members', case when c.join_mode = 'none' then app.join_member_list(c) end);
+end $$;
+
+create or replace function app.join_member_list(c app.competitions) returns jsonb
+language sql stable security definer set search_path = app, public, extensions as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'name', m.name,
+                                               'group', (select g.number from app.groups g where g.id = m.group_id))
+                            order by m.sort, m.name), '[]'::jsonb)
+    from app.members m where m.compe_id = c.id
+$$;
+
+-- パスワードを確認して参加者一覧を返す
+create or replace function public.api_join_members(p_invite text, p_password text) returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions; r text;
+begin
+  c := app.compe_by_invite(p_invite);
+  r := app.check_join_password(c, p_password);
+  if r <> 'ok' then return jsonb_build_object('ok', false, 'error', r); end if;
+  return jsonb_build_object('ok', true, 'members', app.join_member_list(c));
+end $$;
+
+-- 名前を選んで参加する。参加トークンを返す
+create or replace function public.api_join(p_invite text, p_password text, p_member_id uuid) returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions; r text; v_token text; m app.members;
+begin
+  c := app.compe_by_invite(p_invite);
+  r := app.check_join_password(c, p_password);
+  if r <> 'ok' then return jsonb_build_object('ok', false, 'error', r); end if;
+  select * into m from app.members where id = p_member_id and compe_id = c.id;
+  if not found then return jsonb_build_object('ok', false, 'error', 'member_not_found'); end if;
+  v_token := app.new_token(32);
+  insert into app.member_sessions (token_hash, compe_id, member_id, invite_version)
+  values (app.hash_token(v_token), c.id, m.id, c.invite_version);
+  return jsonb_build_object('ok', true, 'token', v_token, 'compe_id', c.id,
+                            'member', jsonb_build_object('id', m.id, 'name', m.name));
+end $$;
+
+create or replace function public.api_member_logout(p_token text) returns void
+language sql security definer set search_path = app, public, extensions as $$
+  delete from app.member_sessions where token_hash = app.hash_token(p_token)
+$$;
+
+-- ---------------------------------------------------------------------
+-- 入力画面（主催者は p_token なし、参加者は参加トークンを渡す）
+-- ---------------------------------------------------------------------
+create or replace function public.api_competition_state(p_id uuid, p_token text default null) returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions; a app.actor;
+begin
+  c := app.get_compe(p_id);
+  a := app.resolve_actor(c, p_token);
+  return app.compe_body(c) || jsonb_build_object(
+    'compe', jsonb_build_object(
+      'id', c.id, 'name', c.name, 'event_date', c.event_date, 'course', c.course,
+      'status', c.status, 'local_rules', c.local_rules, 'version', c.version,
+      'is_owner', a.kind = 'owner', 'public_token', c.public_token),
+    'me', jsonb_build_object('kind', a.kind, 'member_id', a.member_id, 'name', a.name),
+    'my_group_id', (select m.group_id from app.members m where m.id = a.member_id));
+end $$;
+
+create or replace function public.api_version(p_id uuid, p_token text default null) returns bigint
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  c := app.get_compe(p_id);
+  perform app.resolve_actor(c, p_token);
+  return c.version;
+end $$;
+
+create or replace function public.api_add_penalty(p_compe_id uuid, p_member_id uuid, p_hole int, p_type_id uuid,
+                                                  p_delta int, p_token text default null) returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions; a app.actor; t app.penalty_types; v_before int; v_after int; v_ver bigint; v_target text;
+begin
+  c := app.get_compe(p_compe_id);
+  a := app.resolve_actor(c, p_token);
+  if c.status = 'finished' then perform app.err('compe_finished'); end if;
+  if p_delta not in (-1, 1) or p_hole not between 1 and 18 then perform app.err('invalid_input'); end if;
+  select name into v_target from app.members where compe_id = c.id and id = p_member_id;
+  if v_target is null then perform app.err('invalid_input'); end if;
+  select * into t from app.penalty_types where id = p_type_id and (compe_id is null or compe_id = c.id);
+  if not found then perform app.err('invalid_input'); end if;
+  if t.english_only and not exists (select 1 from app.hole_settings
+                                     where compe_id = c.id and hole = p_hole and kind = 'english') then
+    perform app.err('not_english_hole');
+  end if;
+
+  select count into v_before from app.penalty_counts
+   where compe_id = c.id and member_id = p_member_id and hole = p_hole and penalty_type_id = t.id
+   for update;
+  v_before := coalesce(v_before, 0);
+  v_after := greatest(0, v_before + p_delta);
+  if v_after = v_before then
+    return jsonb_build_object('count', v_after, 'version', c.version);
+  end if;
+
+  insert into app.penalty_counts (compe_id, member_id, hole, penalty_type_id, count, updated_by, updated_at)
+  values (c.id, p_member_id, p_hole, t.id, v_after, a.name, now())
+  on conflict (compe_id, member_id, hole, penalty_type_id)
+  do update set count = greatest(0, app.penalty_counts.count + p_delta), updated_by = a.name, updated_at = now()
+  returning count into v_after;
+
+  insert into app.audit_logs (compe_id, actor_name, target_name, hole, item, before_val, after_val)
+  values (c.id, a.name, v_target, p_hole, t.name, v_before::text, v_after::text);
+  v_ver := app.bump(c.id);
+  return jsonb_build_object('count', v_after, 'version', v_ver);
+end $$;
+
+create or replace function public.api_set_leader(p_compe_id uuid, p_hole int, p_kind text, p_member_id uuid,
+                                                 p_token text default null) returns bigint
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions; a app.actor; v_before uuid; v_ver bigint;
+begin
+  c := app.get_compe(p_compe_id);
+  a := app.resolve_actor(c, p_token);
+  if c.status = 'finished' then perform app.err('compe_finished'); end if;
+  if p_kind not in ('longest', 'nearest') or not exists (
+       select 1 from app.hole_settings where compe_id = c.id and hole = p_hole and kind = p_kind) then
+    perform app.err('invalid_input');
+  end if;
+  if p_member_id is not null and not exists (
+       select 1 from app.members where compe_id = c.id and id = p_member_id) then
+    perform app.err('invalid_input');
+  end if;
+
+  select member_id into v_before from app.contest_leaders
+   where compe_id = c.id and hole = p_hole and kind = p_kind for update;
+  if v_before is not distinct from p_member_id then return c.version; end if;
+
+  insert into app.contest_leaders (compe_id, hole, kind, member_id, updated_by, updated_at)
+  values (c.id, p_hole, p_kind, p_member_id, a.name, now())
+  on conflict (compe_id, hole, kind)
+  do update set member_id = excluded.member_id, updated_by = a.name, updated_at = now();
+
+  insert into app.audit_logs (compe_id, actor_name, target_name, hole, item, before_val, after_val)
+  values (c.id, a.name, (select name from app.members where id = p_member_id), p_hole,
+          case p_kind when 'longest' then 'ドラコン' else 'ニアピン' end,
+          coalesce((select name from app.members where id = v_before), 'なし'),
+          coalesce((select name from app.members where id = p_member_id), 'なし'));
+  v_ver := app.bump(c.id);
+  return v_ver;
+end $$;
+
+-- オリンピック ---------------------------------------------------------
+create or replace function app.oly_text(p_state text, p_rank int, p_made boolean, p_sand boolean) returns text
+language sql immutable as $$
+  select case
+    when p_state is null then '未入力'
+    when p_state = 'giveup' then 'ギブアップ'
+    when p_state = 'diamond' then 'ダイヤ' || case when p_sand then '・砂イチ' else '' end
+    else (array['金', '銀', '銅', '鉄'])[p_rank]
+         || case when p_made then '・成功' else '・失敗' end
+         || case when p_sand then '・砂イチ' else '' end
+  end
+$$;
+
+create or replace function public.api_set_group_olympic(p_compe_id uuid, p_group_id uuid, p_on boolean,
+                                                        p_token text default null) returns bigint
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions; a app.actor; g app.groups;
+begin
+  c := app.get_compe(p_compe_id);
+  a := app.resolve_actor(c, p_token);
+  if c.status = 'finished' then perform app.err('compe_finished'); end if;
+  select * into g from app.groups where id = p_group_id and compe_id = c.id;
+  if not found or p_on is null then perform app.err('invalid_input'); end if;
+  if g.olympic_on = p_on then return c.version; end if;
+  update app.groups set olympic_on = p_on where id = g.id;
+  insert into app.audit_logs (compe_id, actor_name, item, before_val, after_val)
+  values (c.id, a.name, format('オリンピック表示（%s組）', g.number),
+          case when g.olympic_on then '表示' else '非表示' end,
+          case when p_on then '表示' else '非表示' end);
+  return app.bump(c.id);
+end $$;
+
+-- 1 ホール分（1 組）のオリンピックの結果をまとめて保存する
+-- p_entries = [{member_id, state: 'none'|'diamond'|'ranked'|'giveup', rank, made, sand}]（組の全員分）
+create or replace function public.api_save_olympic(p_compe_id uuid, p_hole int, p_group_id uuid, p_entries jsonb,
+                                                   p_token text default null) returns bigint
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare
+  c app.competitions; a app.actor; g app.groups; e jsonb; v_members uuid[]; v_n int;
+  v_member uuid; v_state text; v_rank int; v_made boolean; v_sand boolean; v_ranks int[] := '{}';
+  o app.olympic_results; v_changed boolean := false; v_before text; v_after text;
+begin
+  c := app.get_compe(p_compe_id);
+  a := app.resolve_actor(c, p_token);
+  if c.status = 'finished' then perform app.err('compe_finished'); end if;
+  if p_hole not between 1 and 18 then perform app.err('invalid_input'); end if;
+  select * into g from app.groups where id = p_group_id and compe_id = c.id;
+  if not found then perform app.err('invalid_input'); end if;
+  if not c.olympic_enabled or not g.olympic_on then perform app.err('olympic_off'); end if;
+  select array_agg(id) into v_members from app.members where compe_id = c.id and group_id = g.id;
+  v_n := coalesce(array_length(v_members, 1), 0);
+  if v_n not between 3 and 4 then perform app.err('olympic_group_size'); end if;
+  if jsonb_typeof(p_entries) <> 'array' then perform app.err('invalid_input'); end if;
+
+  for e in select * from jsonb_array_elements(p_entries) loop
+    v_member := (e->>'member_id')::uuid;
+    v_state := coalesce(e->>'state', 'none');
+    if not (v_member = any(v_members)) or v_state not in ('none', 'diamond', 'ranked', 'giveup') then
+      perform app.err('invalid_input');
+    end if;
+    if v_state = 'ranked' then v_ranks := v_ranks || (e->>'rank')::int; end if;
+    if coalesce((e->>'sand')::boolean, false) and not (v_state = 'diamond'
+         or (v_state = 'ranked' and coalesce((e->>'made')::boolean, false))) then
+      perform app.err('invalid_input');
+    end if;
+  end loop;
+  if (select count(distinct x->>'member_id') from jsonb_array_elements(p_entries) x) <> jsonb_array_length(p_entries) then
+    perform app.err('invalid_input');
+  end if;
+  if coalesce(array_length(v_ranks, 1), 0) > 0 and
+     (select array_agg(r order by r) from unnest(v_ranks) r)
+       <> (select array_agg(i) from generate_series(1, array_length(v_ranks, 1)) i) then
+    perform app.err('invalid_input');
+  end if;
+
+  for e in select * from jsonb_array_elements(p_entries) loop
+    v_member := (e->>'member_id')::uuid;
+    v_state := coalesce(e->>'state', 'none');
+    v_rank := case when v_state = 'ranked' then (e->>'rank')::int end;
+    v_made := case v_state when 'diamond' then true when 'ranked' then coalesce((e->>'made')::boolean, false)
+                           else false end;
+    v_sand := v_state in ('diamond', 'ranked') and coalesce((e->>'sand')::boolean, false);
+    select * into o from app.olympic_results where compe_id = c.id and hole = p_hole and member_id = v_member for update;
+    v_before := app.oly_text(o.state, o.rank, o.made, o.sand);
+    v_after := app.oly_text(case when v_state = 'none' then null else v_state end, v_rank, v_made, v_sand);
+    if v_before = v_after then continue; end if;
+    if v_state = 'none' then
+      delete from app.olympic_results where compe_id = c.id and hole = p_hole and member_id = v_member;
+    else
+      insert into app.olympic_results (compe_id, hole, member_id, state, rank, made, sand, updated_by, updated_at)
+      values (c.id, p_hole, v_member, v_state, v_rank, v_made, v_sand, a.name, now())
+      on conflict (compe_id, hole, member_id) do update
+        set state = excluded.state, rank = excluded.rank, made = excluded.made, sand = excluded.sand,
+            updated_by = a.name, updated_at = now();
+    end if;
+    insert into app.audit_logs (compe_id, actor_name, target_name, hole, item, before_val, after_val)
+    values (c.id, a.name, (select name from app.members where id = v_member), p_hole, 'オリンピック', v_before, v_after);
+    v_changed := true;
+  end loop;
+
+  if v_changed then return app.bump(c.id); end if;
+  return c.version;
+exception
+  when invalid_text_representation then perform app.err('invalid_input');
+  when check_violation then perform app.err('invalid_input');
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 公開ダッシュボード（ログイン不要。開催日の 30 日後まで）
+-- コンペIDも返す（ダッシュボードから入力画面へ直接移るため。F-28a）。招待トークンは返さない
+-- ---------------------------------------------------------------------
+create or replace function public.api_dashboard(p_public_token text) returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  select * into c from app.competitions where public_token = coalesce(p_public_token, '');
+  if not found then return jsonb_build_object('error', 'not_found'); end if;
+  if app.today_jst() > c.event_date + 30 then return jsonb_build_object('error', 'expired'); end if;
+  return app.compe_body(c) || jsonb_build_object(
+    'compe', jsonb_build_object(
+      'id', c.id, 'name', c.name, 'event_date', c.event_date, 'course', c.course, 'status', c.status,
+      'local_rules', c.local_rules, 'version', c.version));
+end $$;
+
+create or replace function public.api_dashboard_version(p_public_token text) returns bigint
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  select * into c from app.competitions where public_token = coalesce(p_public_token, '');
+  if not found or app.today_jst() > c.event_date + 30 then return -1; end if;
+  return c.version;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 全体管理者
+-- ---------------------------------------------------------------------
+create or replace function public.api_admin_overview() returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare s app.settings := app.cfg();
+begin
+  perform app.require_admin();
+  return jsonb_build_object(
+    'recruiting', s.recruiting, 'recruiting_open', app.recruiting_open(),
+    'contact_enabled', s.contact_enabled, 'contact_url', s.contact_url,
+    'organizers', (select count(*) from app.organizers), 'max_organizers', s.max_organizers,
+    'compes_this_month', (select count(*) from app.competitions
+                           where date_trunc('month', created_at at time zone 'Asia/Tokyo')
+                               = date_trunc('month', now() at time zone 'Asia/Tokyo')),
+    'compes_active', (select count(*) from app.competitions where status = 'active'),
+    'compes_total', (select count(*) from app.competitions),
+    'db_size_bytes', pg_database_size(current_database()));
+end $$;
+
+create or replace function public.api_admin_organizers() returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+begin
+  perform app.require_admin();
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+             'id', o.id, 'display_name', o.display_name, 'email', o.email, 'status', o.status,
+             'created_at', o.created_at, 'last_login_at', o.last_login_at,
+             'compes', (select count(*) from app.competitions c where c.owner_id = o.id))
+           order by o.created_at desc)
+      from app.organizers o), '[]'::jsonb);
+end $$;
+
+create or replace function public.api_admin_set_organizer_status(p_id uuid, p_status text) returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+begin
+  perform app.require_admin();
+  if p_status not in ('active', 'suspended') then perform app.err('invalid_input'); end if;
+  if p_id = auth.uid() then perform app.err('forbidden'); end if;   -- 自分自身は停止できない
+  update app.organizers set status = p_status where id = p_id;
+  if not found then perform app.err('not_found'); end if;
+end $$;
+
+create or replace function public.api_admin_update_settings(p_recruiting boolean, p_contact_enabled boolean,
+                                                            p_contact_url text) returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare v_url text := trim(coalesce(p_contact_url, ''));
+begin
+  perform app.require_admin();
+  if p_recruiting is null or p_contact_enabled is null then perform app.err('invalid_input'); end if;
+  if v_url <> '' and v_url !~ '^https://(docs\.google\.com/forms/|forms\.gle/)' then
+    perform app.err('invalid_contact_url');
+  end if;
+  if p_contact_enabled and v_url = '' then perform app.err('invalid_contact_url'); end if;
+  update app.settings set recruiting = p_recruiting, contact_enabled = p_contact_enabled, contact_url = v_url
+   where id;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 毎日の自動削除（pg_cron。日本時間の3:00＝UTC 18:00）
+-- pg_cron が入っていない環境（ローカルのテストなど）では何もしない
+-- ---------------------------------------------------------------------
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    if exists (select 1 from cron.job where jobname = 'competta-cleanup') then
+      perform cron.unschedule('competta-cleanup');
+    end if;
+    perform cron.schedule('competta-cleanup', '0 18 * * *', 'select app.cleanup()');
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 権限：app スキーマは誰にも見せず、api_* だけ実行可能にする
+-- ---------------------------------------------------------------------
+do $$
+declare r record;
+begin
+  execute 'revoke all on schema app from public';
+  for r in select format('%I.%I(%s)', n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)) as sig,
+                  n.nspname as ns
+             from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where (n.nspname = 'app') or (n.nspname = 'public' and p.proname like 'api\_%')
+  loop
+    execute 'revoke all on function ' || r.sig || ' from public';
+    if r.ns = 'public' and exists (select 1 from pg_roles where rolname = 'anon') then
+      execute 'grant execute on function ' || r.sig || ' to anon, authenticated';
+    end if;
+  end loop;
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    execute 'revoke all on all tables in schema app from anon, authenticated';
+    execute 'revoke all on schema app from anon, authenticated';
+  end if;
+end $$;

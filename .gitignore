@@ -1,0 +1,17 @@
+node_modules
+dist
+*.tsbuildinfo
+
+# 接続先などのローカル設定（.env.example だけはコミットする）
+.env
+.env.*
+!.env.example
+
+# データベースのバックアップは絶対にコミットしない
+*.dump
+*.sql.gz
+*.backup
+backup/
+backups/
+
+.DS_Store

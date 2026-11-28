@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, rpc } from '../api';
-import { signInWithGoogle, signOut, useSession } from '../auth';
+import { fetchMe, signInWithGoogle, useSession } from '../auth';
 import { ErrorBox, Link, Loading, Page } from '../components';
 import { t } from '../i18n';
 import { navigate } from '../router';
@@ -29,6 +29,7 @@ export default function My() {
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ name: '', date: '', course: '' });
   const [busy, setBusy] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const load = useCallback(() => {
     setError(null);
@@ -40,7 +41,10 @@ export default function My() {
   }, []);
 
   useEffect(() => {
-    if (ready && session) load();
+    if (ready && session) {
+      load();
+      fetchMe().then((m) => setIsAdmin(m.is_admin), () => setIsAdmin(false));
+    }
   }, [ready, session, load]);
 
   async function create() {
@@ -72,14 +76,21 @@ export default function My() {
     );
   }
 
-  const logout = (
-    <button className="btn small ghost" onClick={() => signOut().then(() => navigate('/'))}>
-      {t('logout')}
-    </button>
+  const right = (
+    <>
+      {isAdmin && (
+        <Link href="/admin" className="btn small ghost">
+          {t('adminLink')}
+        </Link>
+      )}
+      <Link href="/my/settings" className="btn small ghost">
+        {t('accountTitle')}
+      </Link>
+    </>
   );
 
   return (
-    <Page title={t('myPage')} right={logout}>
+    <Page title={t('myPage')} right={right}>
       {error && <ErrorBox code={error} onRetry={error === 'suspended' ? undefined : load} />}
       {!data ? (
         !error && <Loading />

@@ -15,13 +15,18 @@ export interface OrganizerMe {
 const NEXT_KEY = 'competta.next';
 
 /** Googleでログインする。ログイン後に戻る画面（next）を覚えておく */
-export async function signInWithGoogle(next = '/my') {
-  if (!supabase) return;
+export function rememberNext(next: string) {
   try {
     sessionStorage.setItem(NEXT_KEY, next.startsWith('/') && !next.startsWith('//') ? next : '/my');
   } catch {
     /* 覚えられなければマイページに戻る */
   }
+}
+
+/** 従来の OAuth リダイレクトでログインする（VITE_GOOGLE_CLIENT_ID がないときの予備） */
+export async function signInWithGoogle(next = '/my') {
+  if (!supabase) return;
+  rememberNext(next);
   await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: { redirectTo: `${location.origin}/auth/callback` },

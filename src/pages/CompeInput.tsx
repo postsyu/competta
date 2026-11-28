@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, clearMemberSession, getMemberSession, rpc } from '../api';
-import { signInWithGoogle, useSession } from '../auth';
+import { useSession } from '../auth';
 import { ErrorBox, Link, Loading, Page, toast } from '../components';
 import { useLiveData } from '../hooks';
+import GoogleLogin from '../GoogleLogin';
 import { errorMessage, t } from '../i18n';
 import { navigate } from '../router';
 import { ContestTops, LocalRules, Ranking, StatusBadge } from '../views';
@@ -56,9 +57,7 @@ export default function CompeInput({ id }: { id: string }) {
       <div className="card center">
         <p>{t(expired ? 'sessionExpired' : 'needInvite')}</p>
         <p className="muted">{t('organizerLogin')}</p>
-        <button className="btn primary" onClick={() => signInWithGoogle(`/c/${id}`)}>
-          {t('loginWithGoogle')}
-        </button>
+        <GoogleLogin next={`/c/${id}`} className="btn primary" />
       </div>
     </Page>
   );

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, rpc } from '../api';
-import { fetchMe, signInWithGoogle, useSession } from '../auth';
+import { fetchMe, useSession } from '../auth';
 import { ErrorBox, Link, Loading, Page } from '../components';
 import AdSlot from '../AdSlot';
+import GoogleLogin from '../GoogleLogin';
 import { t } from '../i18n';
 import { navigate } from '../router';
 
@@ -69,9 +70,7 @@ export default function My() {
     return (
       <Page title={t('myPage')}>
         <div className="card center">
-          <button className="btn primary big" onClick={() => signInWithGoogle('/my')}>
-            {t('loginWithGoogle')}
-          </button>
+          <GoogleLogin next={'/my'} className="btn primary big" />
         </div>
       </Page>
     );

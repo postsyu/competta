@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, dashboardUrl, inviteUrl, rpc } from '../api';
-import { useSession, signInWithGoogle } from '../auth';
+import { useSession } from '../auth';
 import { ErrorBox, Link, Loading, Page, Switch, copyText, toast } from '../components';
+import GoogleLogin from '../GoogleLogin';
 import { t } from '../i18n';
 import { MEMBER_NAME_MAX, parseMemberLines } from '../members';
 import { navigate } from '../router';
@@ -46,9 +47,7 @@ export default function CompeEdit({ id }: { id: string }) {
     return (
       <Page title={t('compeSettings')} back="/my">
         <div className="card center">
-          <button className="btn primary big" onClick={() => signInWithGoogle(`/c/${id}/edit`)}>
-            {t('loginWithGoogle')}
-          </button>
+          <GoogleLogin next={`/c/${id}/edit`} className="btn primary big" />
         </div>
       </Page>
     );

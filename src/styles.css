@@ -300,3 +300,16 @@ input.short { width: 80px; }
 .feature-list { margin: 0; padding-left: 1.2em; line-height: 1.8; }
 .steps { margin: 0; padding-left: 1.4em; line-height: 1.8; }
 .compe-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-decoration: none; color: inherit; }
+.center-text { text-align: center; }
+.field-label { font-weight: 600; font-size: .9rem; }
+.group-row { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.group-no { min-width: 3.5em; }
+.member-list li { padding: 0; }
+.member-list input { flex: 1; min-width: 0; }
+.group-select { width: auto; flex: 0 0 6.5em; }
+.bulk-add { margin-top: 12px; }
+.bulk-add ul { margin: 4px 0 0; padding-left: 1.2em; }
+.join-group { margin-bottom: 12px; }
+.join-group h3 { font-size: .9rem; color: var(--muted); margin: 8px 0 6px; }
+.join-names { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.sticky-footer .hint { margin-bottom: 6px; }

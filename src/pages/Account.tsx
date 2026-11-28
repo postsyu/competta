@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ApiError, rpc } from '../api';
-import { fetchMe, signInWithGoogle, signOut, useSession, type OrganizerMe } from '../auth';
+import { fetchMe, signOut, useSession, type OrganizerMe } from '../auth';
 import { ErrorBox, Loading, Page, toast } from '../components';
+import GoogleLogin from '../GoogleLogin';
 import { t } from '../i18n';
 import { navigate } from '../router';
 
@@ -30,9 +31,7 @@ export default function Account() {
     return (
       <Page title={t('accountTitle')} back="/my">
         <div className="card center">
-          <button className="btn primary big" onClick={() => signInWithGoogle('/my/settings')}>
-            {t('loginWithGoogle')}
-          </button>
+          <GoogleLogin next={'/my/settings'} className="btn primary big" />
         </div>
       </Page>
     );

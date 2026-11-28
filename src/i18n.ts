@@ -16,6 +16,7 @@ const ja = {
 
   // トップ
   loginWithGoogle: 'Googleでログイン',
+  loginFailed: 'ログインできませんでした。もう一度お試しください',
   toMyPage: 'マイページへ',
   recruitingClosed: '現在、新規の主催者登録を停止しています',
   featuresTitle: 'できること',

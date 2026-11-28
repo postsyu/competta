@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { rpc } from '../api';
-import { signInWithGoogle, useSession } from '../auth';
+import { useSession } from '../auth';
 import { Footer, Link } from '../components';
 import AdSlot from '../AdSlot';
+import GoogleLogin from '../GoogleLogin';
 import { t } from '../i18n';
 
 interface PublicSettings {
@@ -31,9 +32,7 @@ export default function Top() {
             {t('toMyPage')}
           </Link>
         ) : (
-          <button className="btn big" onClick={() => signInWithGoogle('/my')}>
-            {t('loginWithGoogle')}
-          </button>
+          <GoogleLogin next={'/my'} className="btn big" />
         )}
         {settings && !settings.recruiting_open && !session && <p className="notice">{t('recruitingClosed')}</p>}
       </section>

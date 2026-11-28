@@ -58,6 +58,8 @@ export default function Top() {
         </section>
         <p className="center">
           <a href="/help/">{t('quickGuide')}</a>
+          {'　'}
+          <a href="/help/#articles">{t('articles')}</a>
         </p>
         <AdSlot />
         {settings?.contact_url && (

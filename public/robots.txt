@@ -5,3 +5,5 @@ Disallow: /d/
 Disallow: /my
 Disallow: /admin
 Disallow: /auth/
+
+Sitemap: https://golfcompetta.com/sitemap.xml

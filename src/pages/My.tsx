@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ApiError, rpc } from '../api';
 import { fetchMe, signInWithGoogle, useSession } from '../auth';
 import { ErrorBox, Link, Loading, Page } from '../components';
+import AdSlot from '../AdSlot';
 import { t } from '../i18n';
 import { navigate } from '../router';
 
@@ -146,7 +147,9 @@ export default function My() {
               {t('newCompe')}
             </button>
           )}
-          {/* 広告枠（マイページ最下部）：9章。コンペの行や作成ボタンとは間を空けて置く */}
+          {/* 広告（マイページ最下部）：コンペの行や作成ボタンとは間を空けて置く */}
+          <div className="ad-gap" />
+          <AdSlot />
         </>
       )}
     </Page>

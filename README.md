@@ -48,6 +48,10 @@ npm test                     # 単体テスト
 npm run test:db              # データベースの権限テスト（PostgreSQL 15 以上が必要）
 ```
 
+## ヘルプ
+
+使い方のページ（`/help/`）は `help/*.md` から作ります。原稿を直したら `pip install markdown` のあと `python3 scripts/build_help.py` を実行し、`public/help/` の HTML も一緒にコミットしてください。画面写真は `public/help/img/` に置きます（実在の人の名前は使わない）。
+
 ## セキュリティ
 
 [SECURITY.md](SECURITY.md) を見てください。**service_role（secret）キーやデータベースのパスワードは絶対にコミットしないでください。**

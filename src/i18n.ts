@@ -9,7 +9,7 @@ const ja = {
   back: '戻る',
   create: '作成',
   logout: 'ログアウト',
-  quickGuide: 'クイックガイド',
+  quickGuide: '使い方',
   terms: '利用規約',
   privacy: 'プライバシーポリシー',
   contact: 'お問い合わせ',

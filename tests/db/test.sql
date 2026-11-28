@@ -144,8 +144,19 @@ select t.set('tanaka', (select x->>'id' from jsonb_array_elements(public.api_get
 
 select t.expect_err(format($$select public.api_save_competition(%L, '{"name":"x","event_date":"2026-12-01","status":"active","members":[{"name":"同じ"},{"name":"同じ"}]}')$$, t.get('compe')),
   'duplicate_member_name', '同じ名前は登録できない');
-select t.expect_err(format($$select public.api_save_competition(%L, '{"name":"x","event_date":"2026-12-01","status":"active","members":[{"name":"12345678901"}]}')$$, t.get('compe')),
-  'invalid_member_name', '名前は10文字まで');
+select t.expect_err(format($$select public.api_save_competition(%L, '{"name":"x","event_date":"2026-12-01","status":"active","members":[{"name":"123456789012345678901"}]}')$$, t.get('compe')),
+  'invalid_member_name', '名前は20文字まで');
+select public.api_save_competition(t.get('compe')::uuid, (public.api_get_competition_admin(t.get('compe')::uuid) - 'members' - 'groups')
+  || jsonb_build_object('groups', '[{"number":1,"start_time":"8:00"},{"number":2}]'::jsonb,
+       'members', (select jsonb_agg(x - 'has_data' order by ord) from jsonb_array_elements(
+                     public.api_get_competition_admin(t.get('compe')::uuid)->'members') with ordinality as e(x, ord))
+                  || '[{"name":"あいうえおかきくけこさしすせそたちつてと"}]'::jsonb));
+select t.assert(jsonb_array_length(public.api_get_competition_admin(t.get('compe')::uuid)->'members') = 5, '20文字の名前は登録できる');
+select public.api_save_competition(t.get('compe')::uuid, (public.api_get_competition_admin(t.get('compe')::uuid) - 'members' - 'groups')
+  || jsonb_build_object('groups', '[{"number":1,"start_time":"8:00"},{"number":2}]'::jsonb,
+       'members', (select jsonb_agg(x - 'has_data' order by ord) from jsonb_array_elements(
+                     public.api_get_competition_admin(t.get('compe')::uuid)->'members') with ordinality as e(x, ord)
+                   where x->>'name' <> 'あいうえおかきくけこさしすせそたちつてと')));
 select t.expect_err(format($$select public.api_save_competition(%L, '{"name":"x","event_date":"2026-12-01","status":"active","members":[{"name":"山田","group":9}]}')$$, t.get('compe')),
   'invalid_input', '存在しない組は指定できない');
 select t.expect_err(format($$select public.api_save_competition(%L, jsonb_build_object('name','x','event_date','2026-12-01','status','active',

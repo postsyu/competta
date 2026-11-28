@@ -55,3 +55,94 @@ export interface JoinMember {
   name: string;
   group: number | null;
 }
+
+// ---- 入力画面・ダッシュボード（身内版を引き継ぎ。人は参加者 member_id で表す） ----
+export type ContestKind = 'longest' | 'nearest';
+
+export interface Group {
+  id: string;
+  number: number;
+  start_time: string;
+  olympic_on: boolean;
+}
+
+export interface Player {
+  member_id: string;
+  name: string;
+  group_id: string | null;
+}
+
+export interface PenaltyType {
+  id: string;
+  name: string;
+  english_only: boolean;
+  custom: boolean;
+  visible: boolean;
+}
+
+export interface PenaltyCount {
+  member_id: string;
+  hole: number;
+  type_id: string;
+  count: number;
+  updated_by: string | null;
+}
+
+export interface Leader {
+  hole: number;
+  kind: ContestKind;
+  member_id: string | null;
+  updated_by: string | null;
+}
+
+export interface OlympicSettings {
+  enabled: boolean;
+  sand: boolean;
+  kuzutetsu: boolean;
+}
+
+/** オリンピックの 1 ホール・1 人分。state が無い（記録なし）は「未入力」 */
+export type OlympicState = 'diamond' | 'ranked' | 'giveup';
+export interface OlympicResult {
+  member_id: string;
+  hole: number;
+  state: OlympicState;
+  rank: number | null;
+  made: boolean;
+  sand: boolean;
+  updated_by: string | null;
+}
+
+export interface CompeBody {
+  groups: Group[];
+  players: Player[];
+  penalty_types: PenaltyType[];
+  holes: Holes;
+  counts: PenaltyCount[];
+  leaders: Leader[];
+  display: { longest: boolean; nearest: boolean };
+  olympic: OlympicSettings;
+  olympic_results: OlympicResult[];
+}
+
+/** 入力画面（api_competition_state） */
+export interface CompeState extends CompeBody {
+  compe: {
+    id: string;
+    name: string;
+    event_date: string;
+    course: string;
+    status: CompeStatus;
+    local_rules: string;
+    version: number;
+    is_owner: boolean;
+    public_token: string;
+  };
+  me: { kind: 'owner' | 'member'; member_id: string | null; name: string };
+  my_group_id: string | null;
+}
+
+/** ダッシュボード（api_dashboard） */
+export interface DashboardData extends CompeBody {
+  compe: { id: string; name: string; event_date: string; course: string; status: CompeStatus; local_rules: string; version: number };
+}

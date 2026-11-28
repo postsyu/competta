@@ -1,0 +1,82 @@
+import { getMemberSession, rpc } from '../api';
+import { useSession } from '../auth';
+import { ErrorBox, Footer, Link, Loading } from '../components';
+import { useLiveData } from '../hooks';
+import { t } from '../i18n';
+import { OlympicBoard } from '../OlympicViews';
+import { normalizeBody, visibleBody } from '../stats';
+import { formatDate } from '../stats';
+import type { DashboardData } from '../types';
+import { ContestTops, LocalRules, Ranking, StatusBadge } from '../views';
+
+type DashResult = DashboardData | { error: 'not_found' | 'expired' };
+
+/** 公開ダッシュボード（/d/:token、ログイン不要）。F-27・F-28・F-28a */
+export default function Dashboard({ token }: { token: string }) {
+  const { session } = useSession();
+  const { data, error, reload, updatedAt } = useLiveData<DashResult>(
+    () => rpc<DashResult>('api_dashboard', { p_public_token: token }).then((d) => ('error' in d ? d : normalizeBody(d))),
+    () => rpc<number>('api_dashboard_version', { p_public_token: token }),
+    (d) => ('error' in d ? -1 : d.compe.version),
+    4000,
+  );
+
+  if (data && 'error' in data) {
+    return (
+      <div className="page">
+        <main className="content">
+          <div className="card center">{data.error === 'expired' ? t('dashExpired') : t('dashNotFound')}</div>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  return (
+    <div className="page dashboard">
+      <header className="dash-head">
+        <div className="dash-title">
+          <h1>{data ? data.compe.name : t('appName')}</h1>
+          {data && <StatusBadge status={data.compe.status} />}
+        </div>
+        {data && (
+          <p className="muted">
+            {formatDate(data.compe.event_date)} {data.compe.course}
+          </p>
+        )}
+        <div className="dash-foot">
+          <p className="live">
+            <span className="live-dot" />
+            {t('autoUpdate')}
+            {updatedAt && ` · ${t('lastUpdated', { time: updatedAt.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) })}`}
+          </p>
+          {/* 表示中のコンペの入力画面へ直接移る（F-28a）。入れない人には入力画面側で案内する */}
+          {data && (
+            <Link className="dash-input-link" href={`/c/${data.compe.id}`}>
+              ✎ {getMemberSession(data.compe.id) || session ? t('goToInput') : t('inputHere')}
+            </Link>
+          )}
+        </div>
+      </header>
+      <main className="content">
+        {error && <ErrorBox code={error} onRetry={reload} />}
+        {!data && !error && <Loading />}
+        {data && (
+          <>
+            <ContestTops body={visibleBody(data)} />
+            <Ranking body={visibleBody(data)} />
+            <OlympicBoard body={data} />
+            <LocalRules text={data.compe.local_rules} />
+            {/* 広告枠（ダッシュボード最下部）：9章。入力画面へのリンクとは離して置く */}
+            <p className="center">
+              <Link href="/" className="muted">
+                ⛳ {t('madeWith')}
+              </Link>
+            </p>
+          </>
+        )}
+      </main>
+      <Footer />
+    </div>
+  );
+}

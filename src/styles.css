@@ -340,3 +340,4 @@ label.inline { justify-content: flex-start; }
 .ad-placeholder { display: flex; align-items: center; justify-content: center; background: #e6e9e7; color: var(--muted); border-radius: var(--radius); font-size: .85rem; }
 .ad-gap { height: 24px; }
 .gis-button { display: flex; justify-content: center; min-height: 44px; margin: 8px auto; max-width: 320px; }
+.manga img { display: block; width: 100%; height: auto; border-radius: 10px; }

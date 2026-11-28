@@ -37,6 +37,19 @@ export default function Top() {
         {settings && !settings.recruiting_open && !session && <p className="notice">{t('recruitingClosed')}</p>}
       </section>
       <main className="content">
+        <section className="card manga">
+          <h2>{t('mangaTitle')}</h2>
+          <a href="/img/manga.webp" target="_blank" rel="noopener">
+            <img
+              src="/img/manga.webp"
+              width={1024}
+              height={1536}
+              loading="lazy"
+              decoding="async"
+              alt={t('mangaAlt')}
+            />
+          </a>
+        </section>
         <section className="card">
           <h2>{t('featuresTitle')}</h2>
           <ul className="feature-list">

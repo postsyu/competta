@@ -16,6 +16,8 @@ const ja = {
 
   // トップ
   loginWithGoogle: 'Googleでログイン',
+  mangaTitle: 'マンガでわかる Competta',
+  mangaAlt: '10ステップの説明マンガ。幹事がGoogleでログインしてコンペを作り、参加者の名前を登録し、LINEで招待URLを送る。当日は池ポチャ・OBなどの罰ゲーム、ドラコン・ニアピン、オリンピックをスマホで記録し、ランキングで盛り上がる。',
   articles: 'コンペの進め方（読み物）',
   loginFailed: 'ログインできませんでした。もう一度お試しください',
   toMyPage: 'マイページへ',

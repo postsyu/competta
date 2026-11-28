@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { errorMessage, t } from './i18n';
 import { onLinkClick } from './router';
 
@@ -11,7 +11,19 @@ export function Link({ href, children, className }: { href: string; children: Re
   );
 }
 
-export function Page({ title, back, right, children }: { title: string; back?: string; right?: ReactNode; children: ReactNode }) {
+export function Page({
+  title,
+  back,
+  right,
+  children,
+  footer,
+}: {
+  title: string;
+  back?: string;
+  right?: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
   return (
     <div className="page">
       <header className="appbar">
@@ -27,6 +39,8 @@ export function Page({ title, back, right, children }: { title: string; back?: s
       </header>
       <main className="content">{children}</main>
       <Footer />
+      {footer}
+      <ToastHost />
     </div>
   );
 }
@@ -47,13 +61,63 @@ export function Loading() {
 
 export function ErrorBox({ code, onRetry }: { code: string; onRetry?: () => void }) {
   return (
-    <div className="error-box">
+    <div className="error-box" role="alert">
       <span>{errorMessage(code)}</span>
       {onRetry && (
         <button className="btn small" onClick={onRetry}>
-          もう一度
+          ↻
         </button>
       )}
     </div>
   );
+}
+
+export function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="switch">
+      <span>{label}</span>
+      <input type="checkbox" role="switch" checked={on} onChange={(e) => onChange(e.target.checked)} />
+      <span className="switch-ui" aria-hidden="true" />
+    </label>
+  );
+}
+
+// ---- トースト（画面下に一瞬出るお知らせ） ----------------------------------
+const TOAST_EVENT = 'competta-toast';
+
+export function toast(message: string, kind: 'info' | 'error' = 'info') {
+  window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: { message, kind } }));
+}
+
+function ToastHost() {
+  const [msg, setMsg] = useState<{ message: string; kind: string } | null>(null);
+  useEffect(() => {
+    let timer: number | undefined;
+    const on = (e: Event) => {
+      setMsg((e as CustomEvent).detail);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setMsg(null), 3000);
+    };
+    window.addEventListener(TOAST_EVENT, on);
+    return () => {
+      window.removeEventListener(TOAST_EVENT, on);
+      window.clearTimeout(timer);
+    };
+  }, []);
+  if (!msg) return null;
+  return (
+    <div className={`toast toast-${msg.kind}`} role="status">
+      {msg.message}
+    </div>
+  );
+}
+
+/** クリップボードにコピー（使えない環境では選択用の入力欄で代用） */
+export async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(t('copied'));
+  } catch {
+    window.prompt(t('copyManually'), text);
+  }
 }

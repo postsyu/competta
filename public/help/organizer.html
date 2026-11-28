@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6f43">
+<meta name="description" content="Competta の主催者（幹事）向けクイックガイド。Googleでログインしてコンペを作り、参加者の名前を貼り付けて、招待URLをLINEで送るまで。">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛳</text></svg>">
+<title>主催者向け｜Competta ゴルフコンペの記録サービス</title>
+<style>
+:root { --green:#1f6f43; --green-soft:#e7f3ec; --bg:#f4f6f4; --text:#1c2420; --muted:#6b766f; --line:#dfe5e1; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); line-height:1.75; -webkit-text-size-adjust:100%;
+  font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Hiragino Kaku Gothic ProN','Noto Sans JP',sans-serif; }
+.bar { position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:8px;
+  padding:calc(8px + env(safe-area-inset-top)) 12px 8px; background:var(--green); color:#fff; }
+.bar .logo { font-size:1.4rem; margin-right:auto; border:0; padding:0 4px; }
+.bar a { color:#fff; text-decoration:none; font-weight:600; font-size:.88rem; padding:6px 12px;
+  border-radius:999px; border:1px solid rgba(255,255,255,.5); white-space:nowrap; }
+.bar a.on { background:#fff; color:var(--green); border-color:#fff; }
+main { max-width:720px; margin:0 auto; padding:16px 16px 48px; }
+h1 { font-size:1.45rem; line-height:1.4; margin:8px 0 12px; }
+h1:not(:first-child) { margin-top:40px; padding-top:16px; border-top:3px solid var(--green); }
+h2 { font-size:1.15rem; margin:32px 0 8px; padding-left:10px; border-left:5px solid var(--green); }
+h3 { font-size:1.02rem; margin:24px 0 6px; }
+a { color:var(--green); }
+img { width:100%; height:auto; border-radius:12px; margin:12px 0 0; display:block; }
+img + em, p > em:only-child { display:block; color:var(--muted); font-size:.85rem; font-style:normal; margin-top:6px; }
+table { width:100%; border-collapse:collapse; margin:12px 0; font-size:.9rem; background:#fff; border-radius:10px; overflow:hidden; }
+th, td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+th { background:var(--green-soft); }
+.table-wrap { overflow-x:auto; }
+ul, ol { padding-left:1.4em; }
+li { margin:4px 0; }
+.toc { background:#fff; border-radius:12px; padding:12px 16px; margin:16px 0; }
+.toc ul { margin:0; padding-left:1.1em; }
+.toc > ul > li > a { font-weight:700; }
+footer, .foot { text-align:center; font-size:.85rem; margin-top:16px; }
+.foot a { color:var(--muted); }
+.hub { display:grid; gap:12px; margin:16px 0; }
+.hub a { display:block; background:#fff; border-radius:12px; padding:16px; text-decoration:none; color:var(--text); border:1px solid var(--line); }
+.hub strong { display:block; color:var(--green); font-size:1.05rem; margin-bottom:4px; }
+.back { display:block; text-align:center; margin:40px 0 0; padding:14px; background:var(--green); color:#fff;
+  border-radius:12px; font-weight:700; text-decoration:none; }
+</style>
+</head>
+<body>
+<nav class="bar">
+  <a class="logo" href="/">⛳ Competta</a>
+  <a href="organizer.html" class=on>主催者向け</a> <a href="player.html">参加者向け</a> <a href="manual.html">利用マニュアル</a>
+</nav>
+<main>
+<h1 id="_1">主催者向けクイックガイド</h1>
+<p>Competta（コンペッタ）は、ゴルフコンペの「おまけ」――罰ゲーム、ドラコン・ニアピン、オリンピック――を参加者みんなのスマホで記録して、リアルタイムに共有できる無料のサービスです。スコアや順位の計算は扱いません。</p>
+<p>主催者（幹事）は、Googleアカウントでログインしてコンペを作り、参加者の名前を貼り付けて、招待URLをLINEなどで送るだけ。参加者はアカウント登録もアプリのインストールも不要です。</p>
+<h2 id="_2">できること</h2>
+<ul>
+<li><strong>罰ゲームを数える</strong>：池ポチャ・OB・3パット・英語禁止ホールでの発話と、主催者が決めたオリジナル罰を、ホールごとに「＋」で記録</li>
+<li><strong>ドラコン・ニアピン</strong>：対象ホールの「今のトップ」をその場で更新</li>
+<li><strong>オリンピック</strong>：遠い順に名前をタップするだけで、メダルと点数を自動計算（砂イチ・くず鉄にも対応）</li>
+<li><strong>ダッシュボード</strong>：URLを送れば、ログインなしで全員がランキングを見られる。数秒ごとに自動で更新</li>
+</ul>
+<p><img alt="コンペ設定と参加画面" src="img/o1.jpg" /></p>
+<p><em>左：コンペ設定（招待URLと案内文のコピー）　右：参加者は招待URLを開いて自分の名前を選ぶだけ</em></p>
+<h2 id="5">使い方（5つの手順）</h2>
+<h3 id="1-google">1. Googleでログインして主催者登録</h3>
+<p>トップページの「Googleでログイン」を押します。初回だけ、表示名を確かめて、利用規約とプライバシーポリシーに同意して登録します。</p>
+<h3 id="2">2. コンペを作る</h3>
+<p>マイページの「＋ 新しいコンペ」で、コンペ名・開催日・コース名を入れて「作成」を押すと、コンペ設定の画面が開きます。</p>
+<h3 id="3">3. 参加者を貼り付ける</h3>
+<p>「参加者と組分け」の「まとめて追加」に、1行に1人ずつ名前を貼り付けて「追加する」を押します。行頭に組番号を書くと、組分けも一緒にできます。</p>
+<p><code>1 山田
+1 佐藤
+1 鈴木
+2 田中</code></p>
+<p>名前は30文字まで。あだ名でも構いません。対象ホール（英語禁止・ドラコン・ニアピン）、オリジナル罰、オリンピックを使うかどうかもこの画面で決めて、最後に「保存」を押します。</p>
+<h3 id="4-urlline">4. 招待URLをLINEで送る</h3>
+<p>「参加者を招待」の「案内文をコピー（LINE用）」を押すと、コンペ名・招待URL・共通パスワード・ダッシュボードのURLがまとめてコピーされます。そのままLINEのグループに貼り付けてください。</p>
+<p>共通パスワードは数字4桁で自動で作られます（変更もできます）。身内だけのコンペなら「パスワードなし」にもできますが、その場合は招待URLを知っている人なら誰でも入力できます。</p>
+<h3 id="5_1">5. 当日は「開催中」にする</h3>
+<p>当日、コンペ設定の「状態」を「開催中」にして保存します。終わったら「終了」にすると、それ以降は入力できなくなります。主催者は招待URLを使わなくても、入力画面を開いて入力できます。</p>
+<p><img alt="入力画面とダッシュボード" src="img/o2.jpg" /></p>
+<p><em>左：入力画面（ホールを選んで「＋」）　右：ダッシュボード（ログインなしで閲覧）</em></p>
+<h2 id="_3">こう使うと便利</h2>
+<ul>
+<li><strong>入力係は組で1人</strong>：同じ池ポチャを2人で「＋」すると2回と数えられます。</li>
+<li><strong>前日までに招待URLを送っておく</strong>：参加者が事前に名前を選んでおけば、当日はすぐ入力できます。</li>
+<li><strong>表彰式はダッシュボードで</strong>：名前を押すと「3H 英語禁止発話 ×2」のような内訳が出るので、発表が盛り上がります。</li>
+<li><strong>入力ログで確認</strong>：誰がいつ何を入力したかは、コンペ設定の「入力ログ」で見られます。</li>
+</ul>
+<h2 id="_4">覚えておくこと</h2>
+<ul>
+<li>参加者は、開催日の3日後まで入力できます。</li>
+<li>ダッシュボードは開催日の30日後まで見られます。</li>
+<li>コンペと記録は、開催日の1年後に自動で削除されます。</li>
+<li>準備中・開催中のコンペは、主催者1人あたり10件まで。1コンペの参加者は100人までです。</li>
+</ul>
+<p>もっと詳しい使い方は<a href="manual.html">利用マニュアル</a>を見てください。</p>
+<a class="back" href="/">Competta のトップへ</a>
+<p class="foot"><a href="/terms">利用規約</a>　<a href="/privacy">プライバシーポリシー</a></p>
+</main>
+</body>
+</html>

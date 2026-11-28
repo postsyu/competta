@@ -3,7 +3,7 @@ import { ApiError, dashboardUrl, inviteUrl, rpc } from '../api';
 import { useSession, signInWithGoogle } from '../auth';
 import { ErrorBox, Link, Loading, Page, Switch, copyText, toast } from '../components';
 import { t } from '../i18n';
-import { parseMemberLines } from '../members';
+import { MEMBER_NAME_MAX, parseMemberLines } from '../members';
 import { navigate } from '../router';
 import type { CompeAdmin, CompeStatus, Holes, JoinMode } from '../types';
 
@@ -491,7 +491,7 @@ function MembersCard({ form, update }: { form: CompeAdmin; update: (p: Partial<C
           <li key={m.id ?? `new-${i}`} className="row gap">
             <input
               value={m.name}
-              maxLength={10}
+              maxLength={MEMBER_NAME_MAX}
               aria-label={t('memberName')}
               onChange={(e) => setMember(i, { name: e.target.value })}
             />

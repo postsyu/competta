@@ -327,3 +327,8 @@ input.short { width: 80px; }
 .admin-org { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .appbar-right .btn.ghost { text-decoration: none; display: inline-flex; align-items: center; }
 .admin-org .btn, .member-list .btn, .group-row .btn { flex-shrink: 0; white-space: nowrap; }
+.legal { line-height: 1.75; }
+.legal h2 { font-size: 1rem; margin: 20px 0 6px; }
+.legal p { margin: 0 0 8px; }
+.legal ul { margin: 0 0 8px; padding-left: 1.3em; }
+.legal li { margin-bottom: 4px; }

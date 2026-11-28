@@ -6,23 +6,13 @@ import Admin from './pages/Admin';
 import AuthCallback from './pages/AuthCallback';
 import CompeEdit from './pages/CompeEdit';
 import CompeInput from './pages/CompeInput';
+import Legal from './pages/Legal';
 import Dashboard from './pages/Dashboard';
 import Join from './pages/Join';
 import Logs from './pages/Logs';
 import My from './pages/My';
 import Register from './pages/Register';
 import Top from './pages/Top';
-
-/** まだ作っていない画面（開発の順番は要件定義書11章） */
-function ComingSoon({ title }: { title: string }) {
-  return (
-    <Page title={title} back="/">
-      <div className="card center">
-        <p>{t('comingSoon')}</p>
-      </div>
-    </Page>
-  );
-}
 
 function NotFound() {
   return (
@@ -52,7 +42,7 @@ export default function App() {
   if ((m = match('/j/:token', path))) return <Join key={m.token} token={m.token} />;
   if ((m = match('/d/:token', path))) return <Dashboard key={m.token} token={m.token} />;
   if (match('/admin', path)) return <Admin />;
-  if (match('/terms', path)) return <ComingSoon title={t('terms')} />;
-  if (match('/privacy', path)) return <ComingSoon title={t('privacy')} />;
+  if (match('/terms', path)) return <Legal key="terms" kind="terms" />;
+  if (match('/privacy', path)) return <Legal key="privacy" kind="privacy" />;
   return <NotFound />;
 }

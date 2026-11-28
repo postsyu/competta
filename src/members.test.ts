@@ -27,10 +27,10 @@ describe('parseMemberLines', () => {
     expect(r.members.every((m) => m.group === null)).toBe(true);
   });
 
-  it('20文字を超える名前はエラー', () => {
-    const r = parseMemberLines('あいうえおかきくけこさしすせそたちつてと\nあいうえおかきくけこさしすせそたちつてとな');
+  it('30文字を超える名前はエラー', () => {
+    const r = parseMemberLines('あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほ\nあいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほま');
     expect(r.members).toHaveLength(1);
-    expect(r.errors).toEqual([{ line: 2, text: 'あいうえおかきくけこさしすせそたちつてとな', reason: 'too_long' }]);
+    expect(r.errors).toEqual([{ line: 2, text: 'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほま', reason: 'too_long' }]);
   });
 
   it('同じ名前（既存の参加者を含む）はエラー', () => {

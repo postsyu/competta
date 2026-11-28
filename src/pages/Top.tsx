@@ -1,0 +1,70 @@
+import { useEffect, useState } from 'react';
+import { rpc } from '../api';
+import { signInWithGoogle, useSession } from '../auth';
+import { Footer, Link } from '../components';
+import { t } from '../i18n';
+
+interface PublicSettings {
+  recruiting_open: boolean;
+  terms_version: string;
+  contact_url: string;
+}
+
+/** トップページ（サービス紹介・Googleでログイン）。F-34 */
+export default function Top() {
+  const { session } = useSession();
+  const [settings, setSettings] = useState<PublicSettings | null>(null);
+
+  useEffect(() => {
+    rpc<PublicSettings>('api_public_settings').then(setSettings, () => setSettings(null));
+  }, []);
+
+  return (
+    <div className="page">
+      <section className="hero">
+        <div className="login-logo">⛳</div>
+        <h1>{t('appName')}</h1>
+        <p>{t('tagline')}</p>
+        {session ? (
+          <Link href="/my" className="btn big">
+            {t('toMyPage')}
+          </Link>
+        ) : (
+          <button className="btn big" onClick={() => signInWithGoogle('/my')}>
+            {t('loginWithGoogle')}
+          </button>
+        )}
+        {settings && !settings.recruiting_open && !session && <p className="notice">{t('recruitingClosed')}</p>}
+      </section>
+      <main className="content">
+        <section className="card">
+          <h2>{t('featuresTitle')}</h2>
+          <ul className="feature-list">
+            <li>{t('feature1')}</li>
+            <li>{t('feature2')}</li>
+            <li>{t('feature3')}</li>
+            <li>{t('feature4')}</li>
+          </ul>
+        </section>
+        {/* 広告枠（トップ1つ目）：9章。広告の組み込みは公開ページの作業で行う */}
+        <section className="card">
+          <h2>{t('stepsTitle')}</h2>
+          <ol className="steps">
+            <li>{t('step1')}</li>
+            <li>{t('step2')}</li>
+            <li>{t('step3')}</li>
+          </ol>
+          <p className="muted">{t('freeNote')}</p>
+        </section>
+        {settings?.contact_url && (
+          <p className="center">
+            <a href={settings.contact_url} target="_blank" rel="noopener noreferrer">
+              {t('contact')}
+            </a>
+          </p>
+        )}
+      </main>
+      <Footer />
+    </div>
+  );
+}

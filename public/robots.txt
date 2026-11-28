@@ -1,0 +1,7 @@
+User-agent: *
+Disallow: /j/
+Disallow: /c/
+Disallow: /d/
+Disallow: /my
+Disallow: /admin
+Disallow: /auth/

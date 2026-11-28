@@ -1,0 +1,19 @@
+# Cloudflare Pages が返すレスポンスヘッダー
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Strict-Transport-Security: max-age=31536000
+
+# 招待URL・入力画面は検索エンジンに載せない
+/j/*
+  X-Robots-Tag: noindex, nofollow
+/c/*
+  X-Robots-Tag: noindex, nofollow
+/d/*
+  X-Robots-Tag: noindex, nofollow
+/my*
+  X-Robots-Tag: noindex, nofollow
+/admin*
+  X-Robots-Tag: noindex, nofollow

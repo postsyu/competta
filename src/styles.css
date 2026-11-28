@@ -335,3 +335,7 @@ input.short { width: 80px; }
 /* ラジオボタン・チェックボックスは文字の横に小さく置く（全体の input の幅100%指定を打ち消す） */
 input[type='radio'], input[type='checkbox'] { width: 20px; height: 20px; min-height: 0; flex: 0 0 auto; padding: 0; margin: 0; accent-color: var(--green); }
 label.inline { justify-content: flex-start; }
+.ad-slot { margin: 24px 0 8px; min-height: 120px; }
+.ad-label { display: block; font-size: .72rem; color: var(--muted); margin-bottom: 2px; }
+.ad-placeholder { display: flex; align-items: center; justify-content: center; background: #e6e9e7; color: var(--muted); border-radius: var(--radius); font-size: .85rem; }
+.ad-gap { height: 24px; }

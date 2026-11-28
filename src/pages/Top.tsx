@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { rpc } from '../api';
 import { signInWithGoogle, useSession } from '../auth';
 import { Footer, Link } from '../components';
+import AdSlot from '../AdSlot';
 import { t } from '../i18n';
 
 interface PublicSettings {
@@ -46,7 +47,7 @@ export default function Top() {
             <li>{t('feature4')}</li>
           </ul>
         </section>
-        {/* 広告枠（トップ1つ目）：9章。広告の組み込みは公開ページの作業で行う */}
+        <AdSlot />
         <section className="card">
           <h2>{t('stepsTitle')}</h2>
           <ol className="steps">
@@ -56,6 +57,10 @@ export default function Top() {
           </ol>
           <p className="muted">{t('freeNote')}</p>
         </section>
+        <p className="center">
+          <a href="/help/">{t('quickGuide')}</a>
+        </p>
+        <AdSlot />
         {settings?.contact_url && (
           <p className="center">
             <a href={settings.contact_url} target="_blank" rel="noopener noreferrer">

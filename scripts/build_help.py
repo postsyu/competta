@@ -8,6 +8,8 @@ import html
 import pathlib
 import re
 
+import os
+
 import markdown
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -62,6 +64,8 @@ footer, .foot {{ text-align:center; font-size:.85rem; margin-top:16px; }}
 .hub {{ display:grid; gap:12px; margin:16px 0; }}
 .hub a {{ display:block; background:#fff; border-radius:12px; padding:16px; text-decoration:none; color:var(--text); border:1px solid var(--line); }}
 .hub strong {{ display:block; color:var(--green); font-size:1.05rem; margin-bottom:4px; }}
+.ad {{ margin:32px 0 0; min-height:120px; }}
+.ad small {{ display:block; color:var(--muted); font-size:.75rem; }}
 .back {{ display:block; text-align:center; margin:40px 0 0; padding:14px; background:var(--green); color:#fff;
   border-radius:12px; font-weight:700; text-decoration:none; }}
 </style>
@@ -73,6 +77,7 @@ footer, .foot {{ text-align:center; font-size:.85rem; margin-top:16px; }}
 </nav>
 <main>
 {body}
+{ad}
 <a class="back" href="/">Competta のトップへ</a>
 <p class="foot"><a href="/terms">利用規約</a>　<a href="/privacy">プライバシーポリシー</a></p>
 </main>
@@ -107,7 +112,22 @@ def build(name: str, title: str) -> None:
     )
     desc = DESCRIPTIONS.get(name, '')
     (OUT / f'{name}.html').write_text(
-        TEMPLATE.format(title=html.escape(title), nav=nav, body=body, desc=html.escape(desc)), encoding='utf-8')
+        TEMPLATE.format(title=html.escape(title), nav=nav, body=body, desc=html.escape(desc), ad=ad_html()), encoding='utf-8')
+
+
+# 広告（要件定義書 9章）：ADSENSE_CLIENT と ADSENSE_SLOT を環境変数で渡して実行したときだけ本文の下に入れる
+ADSENSE_CLIENT = os.environ.get('ADSENSE_CLIENT', '').strip()
+ADSENSE_SLOT = os.environ.get('ADSENSE_SLOT', '').strip()
+
+
+def ad_html() -> str:
+    if not (re.fullmatch(r'ca-pub-\d{10,20}', ADSENSE_CLIENT) and re.fullmatch(r'\d{6,20}', ADSENSE_SLOT)):
+        return ''
+    return (f'<aside class="ad"><small>広告</small>'
+            f'<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client={ADSENSE_CLIENT}" crossorigin="anonymous"></script>'
+            f'<ins class="adsbygoogle" style="display:block" data-ad-client="{ADSENSE_CLIENT}" data-ad-slot="{ADSENSE_SLOT}" '
+            f'data-ad-format="auto" data-full-width-responsive="true"></ins>'
+            f'<script>(adsbygoogle = window.adsbygoogle || []).push({{}});</script></aside>')
 
 
 DESCRIPTIONS = {
@@ -128,7 +148,7 @@ def build_index() -> None:
 </div>'''
     nav = ' '.join(f'<a href="{n}.html">{html.escape(t)}</a>' for n, t in PAGES.items())
     (OUT / 'index.html').write_text(
-        TEMPLATE.format(title='使い方', nav=nav, body=body, desc=html.escape(DESCRIPTIONS['index'])), encoding='utf-8')
+        TEMPLATE.format(title='使い方', nav=nav, body=body, desc=html.escape(DESCRIPTIONS['index']), ad=''), encoding='utf-8')
     # 以前のリンク（/help/quick.html）からも開けるように残す
     (OUT / 'quick.html').write_text('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=./"><link rel="canonical" href="./"><a href="./">使い方</a>', encoding='utf-8')
 

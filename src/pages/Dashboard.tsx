@@ -1,6 +1,7 @@
 import { getMemberSession, rpc } from '../api';
 import { useSession } from '../auth';
 import { ErrorBox, Footer, Link, Loading } from '../components';
+import AdSlot from '../AdSlot';
 import { useLiveData } from '../hooks';
 import { t } from '../i18n';
 import { OlympicBoard } from '../OlympicViews';
@@ -67,7 +68,8 @@ export default function Dashboard({ token }: { token: string }) {
             <Ranking body={visibleBody(data)} />
             <OlympicBoard body={data} />
             <LocalRules text={data.compe.local_rules} />
-            {/* 広告枠（ダッシュボード最下部）：9章。入力画面へのリンクとは離して置く */}
+            {/* 広告（最下部）：自動更新では読み直さない。入力画面へのリンク（上部）とは離して置く */}
+            <AdSlot />
             <p className="center">
               <Link href="/" className="muted">
                 ⛳ {t('madeWith')}

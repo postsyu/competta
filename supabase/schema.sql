@@ -86,15 +86,15 @@ create table if not exists app.groups (
 create table if not exists app.members (
   id        uuid primary key default gen_random_uuid(),
   compe_id  uuid not null references app.competitions(id) on delete cascade,
-  name      text not null check (char_length(name) between 1 and 20),
+  name      text not null check (char_length(name) between 1 and 30),
   group_id  uuid references app.groups(id) on delete set null,
   sort      int  not null default 0,
   unique (compe_id, name)
 );
 create index if not exists members_compe_idx on app.members(compe_id);
--- 2026-11-28 名前の上限を10文字から20文字に変更（作成済みのデータベースにも反映する）
+-- 2026-11-28 名前の上限を30文字に変更（作成済みのデータベースにも反映する）
 alter table app.members drop constraint if exists members_name_check;
-alter table app.members add constraint members_name_check check (char_length(name) between 1 and 20);
+alter table app.members add constraint members_name_check check (char_length(name) between 1 and 30);
 
 -- 参加者のログイン（トークンは sha256 で保存）。有効期限は開催日から毎回計算する
 create table if not exists app.member_sessions (
@@ -655,11 +655,11 @@ begin
     end if;
   end loop;
   delete from app.members where compe_id = c.id and not (id = any(v_keep));
-  update app.members set name = left(id::text, 20) where compe_id = c.id;
+  update app.members set name = left(id::text, 30) where compe_id = c.id;
   for e in select * from jsonb_array_elements(coalesce(p_data->'members', '[]')) loop
     i := i + 1;
     v_name := trim(coalesce(e->>'name', ''));
-    if char_length(v_name) not between 1 and 20 then perform app.err('invalid_member_name'); end if;
+    if char_length(v_name) not between 1 and 30 then perform app.err('invalid_member_name'); end if;
     v_gid := null;
     if (e->>'group') is not null then
       select id into v_gid from app.groups where compe_id = c.id and number = (e->>'group')::int;

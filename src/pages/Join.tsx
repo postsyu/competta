@@ -74,6 +74,8 @@ export default function Join({ token }: { token: string }) {
     return acc;
   }, new Map());
   const groupKeys = [...grouped.keys()].sort((a, b) => (a ?? 999) - (b ?? 999));
+  // 長い名前があるときは1列に並べる（2列だと1行8〜9文字しか入らないため）
+  const longNames = (members ?? []).some((m) => [...m.name].length > 8);
 
   return (
     <Page title={t('joinTitle')}>
@@ -130,7 +132,7 @@ export default function Join({ token }: { token: string }) {
               {groupKeys.map((g) => (
                 <div key={g ?? 'none'} className="join-group">
                   <h3>{g === null ? t('noGroup') : t('groupN', { n: g })}</h3>
-                  <div className="join-names">
+                  <div className={`join-names${longNames ? ' single' : ''}`}>
                     {grouped.get(g)!.map((m) => (
                       <button key={m.id} className="btn big" disabled={busy} onClick={() => join(m)}>
                         {m.name}

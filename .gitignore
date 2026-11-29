@@ -15,3 +15,6 @@ backup/
 backups/
 
 .DS_Store
+
+# バックアップ（docs/backup.md）。暗号化したものも入れない
+*.gpg

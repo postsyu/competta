@@ -1,0 +1,71 @@
+# 月1回のデータベースのバックアップ（要件定義書 8章）
+#
+# - 毎月2日 4:23（日本時間）に、本番データベースの app スキーマ（コンペ・参加者・記録・チェックリストなど）と
+#   auth.users（主催者のログイン情報。app.organizers が参照している）を取り出す
+# - 取り出したファイルは BACKUP_PASSPHRASE で暗号化（AES-256）してから、Actions の成果物として90日間保存する
+#   （公開リポジトリの成果物はGitHubにログインした人なら取得できるため、必ず暗号化する。暗号化前のファイルは残さない）
+# - 必要な Secrets（Settings → Secrets and variables → Actions → Secrets）
+#     SUPABASE_DB_URL    … Supabase の Connect → Session pooler の接続文字列（パスワード入り）
+#     BACKUP_PASSPHRASE  … 暗号化のパスフレーズ（パスワード管理アプリに保存しておく。なくすと復元できない）
+# - 復元の手順は docs/backup.md
+name: Monthly backup
+
+on:
+  schedule:
+    - cron: '23 19 1 * *' # 毎月1日 19:23 UTC（日本時間の2日 4:23）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Secrets を確かめる
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$DB_URL" ] || [ -z "$PASS" ]; then echo "SUPABASE_DB_URL と BACKUP_PASSPHRASE を Secrets に登録してください"; exit 1; fi
+          if [ "${#PASS}" -lt 16 ]; then echo "BACKUP_PASSPHRASE は16文字以上にしてください"; exit 1; fi
+
+      - name: PostgreSQL 17 のクライアントを入れる
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
+          sudo apt-get install -y -qq postgresql-client-17 > /dev/null
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      - name: 取り出して暗号化する
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          stamp="$(TZ=Asia/Tokyo date +%Y%m%d-%H%M)"
+          PG=/usr/lib/postgresql/17/bin
+          "$PG/pg_dump" "$DB_URL" --schema=app --format=custom --no-owner --no-privileges -f "$work/app.dump"
+          "$PG/pg_dump" "$DB_URL" --table=auth.users --data-only --format=custom --no-owner --no-privileges -f "$work/auth_users.dump"
+          tar -C "$work" -czf "$work/competta-backup-$stamp.tar.gz" app.dump auth_users.dump
+          mkdir -p out
+          gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-fd 3 \
+              --symmetric --cipher-algo AES256 \
+              -o "out/competta-backup-$stamp.tar.gz.gpg" "$work/competta-backup-$stamp.tar.gz" 3<<<"$PASS"
+          rm -rf "$work"
+          ls -l out
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+
+      - name: 成果物として保存する（90日）
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: competta-backup-${{ env.STAMP }}
+          path: out/*.gpg
+          retention-days: 90
+          if-no-files-found: error

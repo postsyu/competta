@@ -384,6 +384,90 @@ select t.assert((select count(*) from app.audit_logs where target_name = '山田
 select t.assert((select member_id from app.contest_leaders where compe_id = t.get('compe')::uuid and hole = 5)::text = t.get('sato'), '改名してもドラコンは残る');
 select t.assert((select name from app.members where id = t.get('sato')::uuid) = '佐藤さん', '改名できる');
 
+\echo '16b. 準備チェックリスト'
+set role authenticated;
+select t.login('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+-- 基本設定：保存前は既定の9項目
+select t.assert(jsonb_array_length(public.api_checklist_template()->'items') = 9, '基本設定の既定は9項目');
+select t.assert((public.api_checklist_template()->>'saved')::boolean = false, '保存前は saved=false');
+-- 既定で作ったコンペはチェックリストを使わない
+select t.set('cl0', public.api_create_competition('CLなし', t.today() + 20, '')::text);
+select t.assert((public.api_checklist(t.get('cl0')::uuid)->>'enabled')::boolean = false, '既定は使わない');
+select t.assert(jsonb_array_length(public.api_checklist(t.get('cl0')::uuid)->'items') = 0, '使わないときは項目も作らない');
+select t.assert((select x->'checklist' from jsonb_array_elements(public.api_my_competitions()->'competitions') x
+                  where x->>'id' = t.get('cl0')) = 'null'::jsonb, '使わないコンペはマイページに進み具合を出さない');
+-- 基本設定を保存（既定を外して2件に）
+select public.api_save_checklist_template('[{"name":"コース予約","memo":"","offset_days":-30},{"name":"お礼","memo":"","offset_days":null}]'::jsonb);
+select t.assert(jsonb_array_length(public.api_checklist_template()->'items') = 2, '保存した基本設定が返る');
+select t.expect_err($$select public.api_save_checklist_template('[{"name":"","memo":""}]'::jsonb)$$, 'invalid_input', '空の項目名は保存できない');
+select t.expect_err($$select public.api_save_checklist_template(jsonb_build_array(jsonb_build_object('name', repeat('あ', 41))))$$, 'invalid_input', '項目名41文字は保存できない');
+select t.expect_err($$select public.api_save_checklist_template(jsonb_build_array(jsonb_build_object('name', 'x', 'memo', repeat('あ', 201))))$$, 'invalid_input', 'メモ201文字は保存できない');
+select t.expect_err($$select public.api_save_checklist_template('[{"name":"x","offset_days":400}]'::jsonb)$$, 'invalid_input', '期限の日数は±365まで');
+select t.expect_err($$select public.api_save_checklist_template((select jsonb_agg(jsonb_build_object('name', 'x' || g)) from generate_series(1, 31) g))$$, 'limit_checklist', '31件は保存できない');
+select t.assert(jsonb_array_length(public.api_checklist_template()->'items') = 2, '失敗した保存で基本設定は変わらない');
+-- 作成時に使う：基本設定がコピーされる
+select t.set('cl1', public.api_create_competition('CLあり', t.today() + 10, '', true)::text);
+select t.assert(jsonb_array_length(public.api_checklist(t.get('cl1')::uuid)->'items') = 2, '基本設定からコピーされる');
+select t.assert((public.api_checklist(t.get('cl1')::uuid)->'items'->0->>'due')::date = t.today() - 20, '期限は開催日から計算（期限切れ）');
+select t.assert((select x->'checklist'->>'overdue' from jsonb_array_elements(public.api_my_competitions()->'competitions') x
+                  where x->>'id' = t.get('cl1'))::int = 1, 'マイページに期限切れ1件');
+-- あとから使う：その時点の基本設定からコピー
+select public.api_set_checklist_enabled(t.get('cl0')::uuid, true);
+select t.assert(jsonb_array_length(public.api_checklist(t.get('cl0')::uuid)->'items') = 2, 'あとから使うと基本設定からコピー');
+-- 基本設定を変えても作成済みのコンペは変わらない
+select public.api_reset_checklist_template();
+select t.assert(jsonb_array_length(public.api_checklist_template()->'items') = 9, '既定に戻せる');
+select t.assert(jsonb_array_length(public.api_checklist(t.get('cl1')::uuid)->'items') = 2, '基本設定の変更は作成済みのコンペに反映しない');
+-- チェックと編集
+select t.set('item1', public.api_checklist(t.get('cl1')::uuid)->'items'->0->>'id');
+select t.set('item2', public.api_checklist(t.get('cl1')::uuid)->'items'->1->>'id');
+select public.api_check_checklist_item(t.get('cl1')::uuid, t.get('item1')::uuid, true);
+select t.assert(public.api_checklist(t.get('cl1')::uuid)->'items'->0->>'checked_at' is not null, 'チェックした日時が残る');
+select t.assert((select x->'checklist'->>'remaining' from jsonb_array_elements(public.api_my_competitions()->'competitions') x
+                  where x->>'id' = t.get('cl1'))::int = 1, '残り1件');
+select public.api_save_checklist(t.get('cl1')::uuid, jsonb_build_array(
+  jsonb_build_object('id', t.get('item2'), 'name', 'お礼を送る', 'memo', 'LINEで', 'due_mode', 'date', 'due_date', t.today() + 30, 'checked', false),
+  jsonb_build_object('id', t.get('item1'), 'name', 'コース予約', 'memo', '', 'due_mode', 'offset', 'offset_days', -30, 'checked', true),
+  jsonb_build_object('name', '賞品', 'memo', '', 'due_mode', 'none', 'checked', false)));
+select t.assert(public.api_checklist(t.get('cl1')::uuid)->'items'->0->>'name' = 'お礼を送る', '並べ替え・名前の変更');
+select t.assert(public.api_checklist(t.get('cl1')::uuid)->'items'->1->>'checked_at' is not null, '保存してもチェックは残る');
+select t.assert(jsonb_array_length(public.api_checklist(t.get('cl1')::uuid)->'items') = 3, '項目の追加');
+select t.expect_err(format($$select public.api_save_checklist(%L, '[{"name":"x","due_mode":"offset"}]'::jsonb)$$, t.get('cl1')), 'invalid_input', '日数のない offset は保存できない');
+select t.expect_err(format($$select public.api_save_checklist(%L, '[{"name":"x","due_mode":"later"}]'::jsonb)$$, t.get('cl1')), 'invalid_input', '不明な期限の種類は保存できない');
+-- 開催日を変えると offset の期限だけ動く
+select public.api_save_competition(t.get('cl1')::uuid, jsonb_build_object('name', 'CLあり', 'event_date', t.today() + 40, 'course', '', 'status', 'preparing', 'local_rules', ''));
+select t.assert((public.api_checklist(t.get('cl1')::uuid)->'items'->1->>'due')::date = t.today() + 10, '開催日を変えると「○日前」の期限が動く');
+select t.assert((public.api_checklist(t.get('cl1')::uuid)->'items'->0->>'due')::date = t.today() + 30, '日付で指定した期限は動かない');
+-- 使わないにしても消えない
+select public.api_set_checklist_enabled(t.get('cl1')::uuid, false);
+select t.assert((public.api_checklist(t.get('cl1')::uuid)->>'enabled')::boolean = false, '使わないにできる');
+select public.api_set_checklist_enabled(t.get('cl1')::uuid, true);
+select t.assert(jsonb_array_length(public.api_checklist(t.get('cl1')::uuid)->'items') = 3, '戻すと元の項目のまま');
+select t.assert(public.api_checklist(t.get('cl1')::uuid)->'items'->1->>'checked_at' is not null, '戻すとチェックもそのまま');
+-- 他人・参加者・未ログインは触れない
+select t.login('22222222-2222-2222-2222-222222222222', 'b@example.com');
+select t.expect_err(format('select public.api_checklist(%L)', t.get('cl1')), 'forbidden', '他人のチェックリストは見られない');
+select t.expect_err(format('select public.api_check_checklist_item(%L, %L, false)', t.get('cl1'), t.get('item1')), 'forbidden', '他人のチェックリストはチェックできない');
+select t.expect_err(format($$select public.api_save_checklist(%L, '[]'::jsonb)$$, t.get('cl1')), 'forbidden', '他人のチェックリストは保存できない');
+select t.expect_err(format('select public.api_set_checklist_enabled(%L, false)', t.get('cl1')), 'forbidden', '他人のコンペの切り替えはできない');
+select t.expect_err(format('select public.api_check_checklist_item(%L, %L, false)', t.get('compe'), t.get('item1')), 'not_found', '別のコンペの項目はチェックできない');
+select t.assert(jsonb_array_length(public.api_checklist_template()->'items') = 9, '基本設定は主催者ごと');
+select t.login(null);
+select t.expect_err(format('select public.api_checklist(%L)', t.get('cl1')), 'not_authenticated', '参加者・未ログインでは見られない');
+reset role;
+set role anon;
+select t.expect_err(format('select public.api_checklist(%L)', t.get('cl1')), 'not_authenticated', 'anon では見られない');
+reset role;
+select t.assert((select version from app.competitions where id = t.get('cl1')::uuid) >= 1, 'version は残る');
+-- コンペを削除するとチェックリストも消える
+set role authenticated;
+select t.login('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+select public.api_delete_competition(t.get('cl0')::uuid);
+select public.api_delete_competition(t.get('cl1')::uuid);
+reset role;
+select t.assert(not exists (select 1 from app.checklist_items where compe_id in (t.get('cl0')::uuid, t.get('cl1')::uuid)), 'コンペの削除でチェックリストも消える');
+select t.assert(exists (select 1 from app.organizers where id = '11111111-1111-1111-1111-111111111111' and not checklist_saved), '既定に戻したので saved=false');
+
 \echo '17. 自動削除'
 insert into auth.users (id, email) values ('44444444-4444-4444-4444-444444444444', 'd@example.com');
 insert into app.organizers (id, display_name, email, terms_version, last_login_at)

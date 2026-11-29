@@ -3,7 +3,7 @@ import { ApiError, dashboardUrl, inviteUrl, rpc } from '../api';
 import { useSession } from '../auth';
 import { ErrorBox, Link, Loading, Page, Switch, copyText, toast } from '../components';
 import GoogleLogin from '../GoogleLogin';
-import { t } from '../i18n';
+import { errorMessage, t } from '../i18n';
 import { MEMBER_NAME_MAX, parseMemberLines } from '../members';
 import { navigate } from '../router';
 import type { CompeAdmin, CompeStatus, Holes, JoinMode } from '../types';
@@ -285,6 +285,8 @@ export default function CompeEdit({ id }: { id: string }) {
         </label>
       </section>
 
+      <ChecklistCard form={form} onChanged={(on) => setForm({ ...form, checklist_enabled: on })} />
+
       <section className="card">
         <h2>{t('dangerZone')}</h2>
         <p className="hint">{t('autoDeleteNote', { date: form.delete_on })}</p>
@@ -293,6 +295,37 @@ export default function CompeEdit({ id }: { id: string }) {
         </button>
       </section>
     </Page>
+  );
+}
+
+// ---- 準備チェックリスト（F-17a・F-43）。他の設定と別に、すぐ保存する -------------------
+function ChecklistCard({ form, onChanged }: { form: CompeAdmin; onChanged: (on: boolean) => void }) {
+  const [busy, setBusy] = useState(false);
+  async function set(on: boolean) {
+    setBusy(true);
+    try {
+      await rpc('api_set_checklist_enabled', { p_id: form.id, p_on: on });
+      onChanged(on);
+      toast(t(on ? 'checklistOnDone' : 'checklistOffDone'));
+    } catch (e) {
+      toast(errorMessage(e instanceof ApiError ? e.code : 'unknown'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="card">
+      <h2>{t('checklistTitle')}</h2>
+      <p className="hint">{t('checklistCardLead')}</p>
+      <fieldset disabled={busy} className="plain-fieldset">
+        <Switch label={t('useChecklist')} on={form.checklist_enabled} onChange={set} />
+      </fieldset>
+      {form.checklist_enabled && (
+        <Link href={`/c/${form.id}/checklist`} className="btn block">
+          {t('openChecklist')}
+        </Link>
+      )}
+    </section>
   );
 }
 

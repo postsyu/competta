@@ -341,3 +341,35 @@ label.inline { justify-content: flex-start; }
 .ad-gap { height: 24px; }
 .gis-button { display: flex; justify-content: center; min-height: 44px; margin: 8px auto; max-width: 320px; }
 .manga img { display: block; width: 100%; height: auto; border-radius: 10px; }
+
+/* 準備チェックリスト */
+.small-text { font-size: .82rem; line-height: 1.6; }
+.plain-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.grow { flex: 1; }
+.cl-summary { font-weight: 700; margin: 8px 0 0; }
+.cl-summary.overdue { color: var(--red); }
+.cl-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.cl-item { border-bottom: 1px solid #e6ebe8; }
+.cl-item:last-child { border-bottom: 0; }
+.cl-check { display: flex; gap: 12px; align-items: flex-start; padding: 12px 2px; cursor: pointer; }
+.cl-check input[type='checkbox'] { width: 26px; height: 26px; margin-top: 2px; flex-shrink: 0; accent-color: var(--green); }
+.cl-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cl-name { font-weight: 600; overflow-wrap: anywhere; }
+.cl-meta { font-size: .82rem; color: var(--muted); }
+.cl-memo { font-size: .85rem; color: #4a5550; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cl-done .cl-name { color: var(--muted); text-decoration: line-through; }
+.cl-overdue .cl-meta { color: var(--red); }
+.cl-tag { display: inline-block; font-size: .72rem; font-weight: 700; padding: 1px 6px; border-radius: 6px; margin-right: 6px; }
+.cl-tag.overdue { background: #fde8e6; color: var(--red); }
+.cl-tag.soon { background: #fff1cc; color: #7a5a00; }
+.cl-progress { display: block; margin: 6px 0 0; font-size: .85rem; font-weight: 600; color: var(--green); text-decoration: none; }
+.cl-progress.overdue { color: var(--red); }
+.cl-editor { display: flex; flex-direction: column; gap: 12px; }
+.cl-edit-item { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid #e0e6e2; border-radius: 12px; background: #fafcfb; }
+.cl-due { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cl-due-label { font-weight: 600; font-size: .9rem; width: 100%; }
+.cl-due select, .cl-due input[type='date'] { width: auto; }
+.cl-days { width: 5.5em !important; }
+.list-item.has-cl { flex-direction: column; align-items: stretch; }
+.list-item.has-cl .cl-progress { padding-top: 6px; border-top: 1px dashed #e0e6e2; }
+.small-link { font-size: .9rem; color: var(--green); }

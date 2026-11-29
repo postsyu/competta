@@ -20,6 +20,7 @@ export interface CompeAdmin {
   join_mode: JoinMode;
   join_password: string;
   join_blocked: boolean;
+  checklist_enabled: boolean;
   member_last_day: string;
   delete_on: string;
   groups: { number: number; start_time: string }[];

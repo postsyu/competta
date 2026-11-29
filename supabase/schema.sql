@@ -28,12 +28,14 @@ create table if not exists app.settings (
   max_groups            int  not null default 30,
   max_custom_penalties  int  not null default 10,
   max_compes_per_day    int  not null default 20,          -- 主催者1人あたりのコンペ作成数（日本時間の1日）
+  max_checklist_items   int  not null default 30,          -- 準備チェックリストの項目数（基本設定・コンペごと）
   admin_emails          text[] not null default '{}',      -- 全体管理者（SQL Editor で登録）
   terms_version         text not null default '2026-12-01',
   contact_enabled       boolean not null default false,
   contact_url           text not null default ''
 );
 insert into app.settings (id) values (true) on conflict (id) do nothing;
+alter table app.settings add column if not exists max_checklist_items int not null default 30;
 
 -- 主催者（Supabase Auth のユーザーと1対1）
 create table if not exists app.organizers (
@@ -71,6 +73,10 @@ create table if not exists app.competitions (
   created_at         timestamptz not null default now()
 );
 create index if not exists competitions_owner_idx on app.competitions(owner_id);
+-- 準備チェックリスト（4.10）：使うか（既定は使わない）、一度作ったか（作ったあとは「使わない」でも消さずに隠す）
+alter table app.competitions add column if not exists checklist_enabled boolean not null default false;
+alter table app.competitions add column if not exists checklist_created boolean not null default false;
+alter table app.organizers add column if not exists checklist_saved boolean not null default false;
 create index if not exists competitions_event_date_idx on app.competitions(event_date);
 
 create table if not exists app.groups (
@@ -183,6 +189,34 @@ create table if not exists app.audit_logs (
 );
 create index if not exists audit_logs_compe_idx on app.audit_logs(compe_id, at desc);
 
+-- 準備チェックリスト：主催者の基本設定（ひな形）。期限は開催日からの日数（マイナスは前、null は期限なし）
+create table if not exists app.checklist_templates (
+  id           uuid primary key default gen_random_uuid(),
+  organizer_id uuid not null references app.organizers(id) on delete cascade,
+  sort         int  not null,
+  name         text not null check (char_length(name) between 1 and 40),
+  memo         text not null default '' check (char_length(memo) <= 200),
+  offset_days  int  check (offset_days between -365 and 365)
+);
+create index if not exists checklist_templates_org_idx on app.checklist_templates(organizer_id, sort);
+
+-- 準備チェックリスト：コンペごとの項目
+--   due_mode: offset（開催日からの日数。開催日を変えると動く）/ date（日付で指定）/ none（期限なし）
+create table if not exists app.checklist_items (
+  id           uuid primary key default gen_random_uuid(),
+  compe_id     uuid not null references app.competitions(id) on delete cascade,
+  sort         int  not null,
+  name         text not null check (char_length(name) between 1 and 40),
+  memo         text not null default '' check (char_length(memo) <= 200),
+  due_mode     text not null default 'none' check (due_mode in ('offset', 'date', 'none')),
+  offset_days  int  check (offset_days between -365 and 365),
+  due_date     date,
+  checked_at   timestamptz,
+  check ((due_mode = 'offset') = (offset_days is not null)),
+  check ((due_mode = 'date') = (due_date is not null))
+);
+create index if not exists checklist_items_compe_idx on app.checklist_items(compe_id, sort);
+
 -- 標準の罰（全コンペ共通）
 insert into app.penalty_types (compe_id, code, name, sort, english_only) values
   (null, 'pond',    '池ポチャ',     10, false),
@@ -197,7 +231,8 @@ declare t text;
 begin
   foreach t in array array['settings', 'organizers', 'competitions', 'groups', 'members', 'member_sessions',
                            'join_attempts', 'hole_settings', 'penalty_types', 'penalty_counts',
-                           'contest_leaders', 'olympic_results', 'audit_logs'] loop
+                           'contest_leaders', 'olympic_results', 'audit_logs',
+                           'checklist_templates', 'checklist_items'] loop
     execute format('alter table app.%I enable row level security', t);
   end loop;
 end $$;
@@ -377,12 +412,75 @@ language sql stable security definer set search_path = app, public, extensions a
   )
 $$;
 
+-- 準備チェックリストの期限（なければ null）
+create or replace function app.checklist_due(c app.competitions, i app.checklist_items) returns date
+language sql immutable as $$
+  select case i.due_mode when 'offset' then c.event_date + i.offset_days when 'date' then i.due_date end
+$$;
+
+-- 既定の9項目（主催者が基本設定を保存していないときに使う）
+create or replace function app.default_checklist() returns jsonb
+language sql immutable as $$
+  select '[
+    {"name": "日程を決めてコースを予約する", "memo": "", "offset_days": -60},
+    {"name": "案内を送って出欠を取る", "memo": "", "offset_days": -45},
+    {"name": "出欠を締め切る・参加費と賞品の予算を決める", "memo": "", "offset_days": -30},
+    {"name": "組合せとルール（ドラコン・ニアピンの対象ホールなど）を決める", "memo": "", "offset_days": -14},
+    {"name": "賞品をそろえる・最終の人数をコースに伝える", "memo": "", "offset_days": -7},
+    {"name": "Competta に参加者を登録して招待URLを送る", "memo": "", "offset_days": -3},
+    {"name": "組合せ・連絡先・雨の日の判断方法を送る", "memo": "", "offset_days": -1},
+    {"name": "受付・表彰式", "memo": "", "offset_days": 0},
+    {"name": "結果とお礼を送る・会計を締める", "memo": "", "offset_days": null}
+  ]'::jsonb
+$$;
+
+-- 主催者の基本設定（保存していなければ既定の9項目）
+create or replace function app.checklist_template_of(p_org uuid) returns jsonb
+language sql stable security definer set search_path = app, public, extensions as $$
+  select case when (select checklist_saved from app.organizers where id = p_org) then
+    coalesce((select jsonb_agg(jsonb_build_object('name', t.name, 'memo', t.memo, 'offset_days', t.offset_days)
+                               order by t.sort)
+                from app.checklist_templates t where t.organizer_id = p_org), '[]'::jsonb)
+  else app.default_checklist() end
+$$;
+
+-- コンペのチェックリストを（まだなければ）基本設定から作る
+create or replace function app.ensure_checklist(c app.competitions) returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare e jsonb; i int := 0;
+begin
+  if c.checklist_created then return; end if;
+  for e in select * from jsonb_array_elements(app.checklist_template_of(c.owner_id)) loop
+    i := i + 1;
+    insert into app.checklist_items (compe_id, sort, name, memo, due_mode, offset_days)
+    values (c.id, i, e->>'name', coalesce(e->>'memo', ''),
+            case when e->'offset_days' is null or jsonb_typeof(e->'offset_days') = 'null' then 'none' else 'offset' end,
+            (e->>'offset_days')::int);
+  end loop;
+  update app.competitions set checklist_created = true where id = c.id;
+end $$;
+
+-- 項目名とメモの検査（名前1〜40文字、メモ200文字まで）
+create or replace function app.check_checklist_text(p_name text, p_memo text) returns void
+language plpgsql immutable as $$
+begin
+  if char_length(trim(coalesce(p_name, ''))) not between 1 and 40 or char_length(coalesce(p_memo, '')) > 200 then
+    perform app.err('invalid_input');
+  end if;
+end $$;
+
 create or replace function app.compe_summary(c app.competitions) returns jsonb
 language sql stable security definer set search_path = app, public, extensions as $$
   select jsonb_build_object(
     'id', c.id, 'name', c.name, 'event_date', c.event_date, 'course', c.course, 'status', c.status,
     'delete_on', (c.event_date + interval '1 year')::date,
-    'members', (select count(*) from app.members m where m.compe_id = c.id))
+    'members', (select count(*) from app.members m where m.compe_id = c.id),
+    'checklist', case when c.checklist_enabled then (
+      select jsonb_build_object(
+               'total', count(*),
+               'remaining', count(*) filter (where i.checked_at is null),
+               'overdue', count(*) filter (where i.checked_at is null and app.checklist_due(c, i) < app.today_jst()))
+        from app.checklist_items i where i.compe_id = c.id) end)
 $$;
 
 -- 準備中・開催中のコンペ数
@@ -507,9 +605,11 @@ begin
     'max_open', (app.cfg()).max_open_compes);
 end $$;
 
-create or replace function public.api_create_competition(p_name text, p_event_date date, p_course text) returns uuid
+drop function if exists public.api_create_competition(text, date, text);
+create or replace function public.api_create_competition(p_name text, p_event_date date, p_course text,
+                                                         p_checklist boolean default false) returns uuid
 language plpgsql security definer set search_path = app, public, extensions as $$
-declare o app.organizers; v_id uuid; s app.settings := app.cfg();
+declare o app.organizers; v_id uuid; s app.settings := app.cfg(); c app.competitions;
 begin
   o := app.require_organizer();
   if char_length(trim(coalesce(p_name, ''))) not between 1 and 80 or p_event_date is null
@@ -528,6 +628,10 @@ begin
   values (o.id, trim(p_name), p_event_date, trim(coalesce(p_course, '')),
           app.new_token(18), app.new_token(18), app.new_join_password())
   returning id into v_id;
+  if coalesce(p_checklist, false) then
+    update app.competitions set checklist_enabled = true where id = v_id returning * into c;
+    perform app.ensure_checklist(c);
+  end if;
   return v_id;
 end $$;
 
@@ -549,6 +653,7 @@ begin
     'id', c.id, 'name', c.name, 'event_date', c.event_date, 'course', c.course,
     'status', c.status, 'local_rules', c.local_rules, 'public_token', c.public_token,
     'invite_token', c.invite_token, 'join_mode', c.join_mode, 'join_password', c.join_password,
+    'checklist_enabled', c.checklist_enabled,
     'join_blocked', coalesce(j.blocked, false),
     'member_last_day', app.member_last_day(c),
     'delete_on', (c.event_date + interval '1 year')::date,
@@ -1139,6 +1244,143 @@ begin
   if p_contact_enabled and v_url = '' then perform app.err('invalid_contact_url'); end if;
   update app.settings set recruiting = p_recruiting, contact_enabled = p_contact_enabled, contact_url = v_url
    where id;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 準備チェックリスト（4.10）。主催者本人だけが使える（参加トークンでは読めない）
+-- 操作ログには残さず、ダッシュボードの版番号（version）も上げない
+-- ---------------------------------------------------------------------
+
+-- 基本設定を読む
+create or replace function public.api_checklist_template() returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare o app.organizers;
+begin
+  o := app.require_organizer();
+  return jsonb_build_object('items', app.checklist_template_of(o.id), 'saved', o.checklist_saved,
+                            'defaults', app.default_checklist(), 'max', (app.cfg()).max_checklist_items);
+end $$;
+
+-- 基本設定を保存する（並び順のとおり全件置き換え）。p_items = [{name, memo, offset_days|null}]
+create or replace function public.api_save_checklist_template(p_items jsonb) returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare o app.organizers; e jsonb; i int := 0;
+begin
+  o := app.require_organizer();
+  if jsonb_typeof(coalesce(p_items, 'null')) <> 'array' then perform app.err('invalid_input'); end if;
+  if jsonb_array_length(p_items) > (app.cfg()).max_checklist_items then perform app.err('limit_checklist'); end if;
+  delete from app.checklist_templates where organizer_id = o.id;
+  for e in select * from jsonb_array_elements(p_items) loop
+    i := i + 1;
+    perform app.check_checklist_text(e->>'name', e->>'memo');
+    if jsonb_typeof(e->'offset_days') not in ('number', 'null') and e ? 'offset_days' then
+      perform app.err('invalid_input');
+    end if;
+    if (e->>'offset_days')::int not between -365 and 365 then perform app.err('invalid_input'); end if;
+    insert into app.checklist_templates (organizer_id, sort, name, memo, offset_days)
+    values (o.id, i, trim(e->>'name'), coalesce(e->>'memo', ''), (e->>'offset_days')::int);
+  end loop;
+  update app.organizers set checklist_saved = true where id = o.id;
+end $$;
+
+-- 基本設定を既定の9項目に戻す
+create or replace function public.api_reset_checklist_template() returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare o app.organizers;
+begin
+  o := app.require_organizer();
+  delete from app.checklist_templates where organizer_id = o.id;
+  update app.organizers set checklist_saved = false where id = o.id;
+end $$;
+
+-- コンペでチェックリストを使う・使わない（使わないにしても消さずに隠す）
+create or replace function public.api_set_checklist_enabled(p_id uuid, p_on boolean) returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  c := app.own_compe(p_id);
+  update app.competitions set checklist_enabled = coalesce(p_on, false) where id = c.id returning * into c;
+  if c.checklist_enabled then perform app.ensure_checklist(c); end if;
+end $$;
+
+create or replace function app.checklist_json(c app.competitions) returns jsonb
+language sql stable security definer set search_path = app, public, extensions as $$
+  select jsonb_build_object(
+    'id', c.id, 'name', c.name, 'event_date', c.event_date, 'status', c.status,
+    'enabled', c.checklist_enabled, 'today', app.today_jst(), 'max', (app.cfg()).max_checklist_items,
+    'items', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', i.id, 'name', i.name, 'memo', i.memo, 'due_mode', i.due_mode,
+               'offset_days', i.offset_days, 'due_date', i.due_date, 'due', app.checklist_due(c, i),
+               'checked_at', i.checked_at) order by i.sort)
+        from app.checklist_items i where i.compe_id = c.id), '[]'::jsonb))
+$$;
+
+-- コンペのチェックリストを読む（使っていないときは enabled=false と、作ってあれば項目を返す）
+create or replace function public.api_checklist(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  c := app.own_compe(p_id);
+  return app.checklist_json(c);
+end $$;
+
+-- チェックの付け外し（付けた日時を記録、外すと消す）
+create or replace function public.api_check_checklist_item(p_id uuid, p_item_id uuid, p_checked boolean)
+returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  c := app.own_compe(p_id);
+  update app.checklist_items
+     set checked_at = case when coalesce(p_checked, false) then coalesce(checked_at, now()) end
+   where id = p_item_id and compe_id = c.id;
+  if not found then perform app.err('not_found'); end if;
+  return app.checklist_json(c);
+end $$;
+
+-- コンペのチェックリストを保存（並び順のとおり。リストにない項目は削除）
+-- p_items = [{id?, name, memo, due_mode, offset_days?, due_date?, checked}]
+create or replace function public.api_save_checklist(p_id uuid, p_items jsonb) returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions; e jsonb; i int := 0; v_id uuid; v_keep uuid[] := '{}';
+        v_mode text; v_off int; v_date date; v_checked boolean;
+begin
+  c := app.own_compe(p_id);
+  if jsonb_typeof(coalesce(p_items, 'null')) <> 'array' then perform app.err('invalid_input'); end if;
+  if jsonb_array_length(p_items) > (app.cfg()).max_checklist_items then perform app.err('limit_checklist'); end if;
+  for e in select * from jsonb_array_elements(p_items) loop
+    i := i + 1;
+    perform app.check_checklist_text(e->>'name', e->>'memo');
+    v_mode := coalesce(e->>'due_mode', 'none');
+    if v_mode not in ('offset', 'date', 'none') then perform app.err('invalid_input'); end if;
+    v_off := case when v_mode = 'offset' then (e->>'offset_days')::int end;
+    v_date := case when v_mode = 'date' then (e->>'due_date')::date end;
+    if (v_mode = 'offset' and (v_off is null or v_off not between -365 and 365))
+       or (v_mode = 'date' and v_date is null) then
+      perform app.err('invalid_input');
+    end if;
+    v_checked := coalesce((e->>'checked')::boolean, false);
+    v_id := null;
+    if e ? 'id' and e->>'id' is not null then
+      update app.checklist_items
+         set sort = i, name = trim(e->>'name'), memo = coalesce(e->>'memo', ''), due_mode = v_mode,
+             offset_days = v_off, due_date = v_date,
+             checked_at = case when v_checked then coalesce(checked_at, now()) end
+       where id = (e->>'id')::uuid and compe_id = c.id
+      returning id into v_id;
+    end if;
+    if v_id is null then
+      insert into app.checklist_items (compe_id, sort, name, memo, due_mode, offset_days, due_date, checked_at)
+      values (c.id, i, trim(e->>'name'), coalesce(e->>'memo', ''), v_mode, v_off, v_date,
+              case when v_checked then now() end)
+      returning id into v_id;
+    end if;
+    v_keep := v_keep || v_id;
+  end loop;
+  delete from app.checklist_items where compe_id = c.id and not (id = any(v_keep));
+  update app.competitions set checklist_created = true where id = c.id;
+  return app.checklist_json(c);
 end $$;
 
 -- ---------------------------------------------------------------------

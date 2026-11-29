@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, rpc } from '../api';
 import { fetchMe, useSession } from '../auth';
-import { ErrorBox, Link, Loading, Page } from '../components';
+import { ErrorBox, Link, Loading, Page, Switch } from '../components';
 import AdSlot from '../AdSlot';
 import GoogleLogin from '../GoogleLogin';
 import { t } from '../i18n';
@@ -15,6 +15,7 @@ interface CompeSummary {
   status: 'preparing' | 'active' | 'finished';
   delete_on: string;
   members: number;
+  checklist: { total: number; remaining: number; overdue: number } | null;
 }
 
 interface MyCompetitions {
@@ -29,7 +30,7 @@ export default function My() {
   const [data, setData] = useState<MyCompetitions | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({ name: '', date: '', course: '' });
+  const [form, setForm] = useState({ name: '', date: '', course: '', checklist: false });
   const [busy, setBusy] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
 
@@ -57,6 +58,8 @@ export default function My() {
         p_name: form.name.trim(),
         p_event_date: form.date,
         p_course: form.course.trim(),
+        // オフのときは引数を送らない（DB の既定値はオフ）
+        ...(form.checklist ? { p_checklist: true } : {}),
       });
       navigate(`/c/${id}/edit`);
     } catch (e) {
@@ -104,7 +107,7 @@ export default function My() {
             ) : (
               <ul className="list">
                 {data.competitions.map((c) => (
-                  <li key={c.id} className="list-item">
+                  <li key={c.id} className={c.checklist ? 'list-item has-cl' : 'list-item'}>
                     <Link href={`/c/${c.id}/edit`} className="compe-row">
                       <span className="list-main">
                         <strong>{c.name}</strong>
@@ -115,11 +118,26 @@ export default function My() {
                       </span>
                       <span className={`badge badge-${c.status}`}>{t(`status_${c.status}`)}</span>
                     </Link>
+                    {c.checklist && (
+                      <Link href={`/c/${c.id}/checklist`} className={`cl-progress${c.checklist.overdue > 0 ? ' overdue' : ''}`}>
+                        {c.checklist.remaining === 0
+                          ? t('checklistDoneBadge')
+                          : c.checklist.overdue > 0
+                            ? t('checklistBadgeOverdue', { n: c.checklist.remaining, m: c.checklist.overdue })
+                            : t('checklistBadge', { n: c.checklist.remaining })}
+                        <span aria-hidden="true"> ›</span>
+                      </Link>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
           </section>
+          <p className="center">
+            <Link href="/my/checklist" className="small-link">
+              {t('checklistTemplateLink')}
+            </Link>
+          </p>
           {creating ? (
             <section className="card form">
               <label>
@@ -134,6 +152,8 @@ export default function My() {
                 {t('course')}
                 <input value={form.course} maxLength={80} onChange={(e) => setForm({ ...form, course: e.target.value })} />
               </label>
+              <Switch label={t('useChecklist')} on={form.checklist} onChange={(v) => setForm({ ...form, checklist: v })} />
+              <small className="muted">{t('useChecklistHint')}</small>
               <button className="btn primary" disabled={busy || !form.name.trim() || !form.date} onClick={create}>
                 {busy ? t('saving') : t('create')}
               </button>

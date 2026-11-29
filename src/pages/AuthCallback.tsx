@@ -5,8 +5,8 @@ import { t } from '../i18n';
 import { navigate } from '../router';
 
 /**
- * Googleログインの戻り先（/auth/callback?code=...）。
- * Supabase のクライアントが code をセッションに交換したら、登録状況を見て次の画面へ移る
+ * Googleログインの後の振り分け（/auth/callback）。
+ * Googleの公式ボタンでログインしたあとにここへ移り、登録状況を見て次の画面へ移る
  */
 export default function AuthCallback() {
   const { session, ready } = useSession();

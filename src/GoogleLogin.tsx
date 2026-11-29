@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { rememberNext, signInWithGoogle } from './auth';
+import { rememberNext } from './auth';
 import { toast } from './components';
 import { t } from './i18n';
 import { navigate } from './router';
@@ -9,7 +9,8 @@ import { supabase } from './supabase';
  * Googleでログインするボタン。
  * VITE_GOOGLE_CLIENT_ID があるときは Google の公式ボタン（Google Identity Services）を出し、
  * 受け取った ID トークンを Supabase に渡してログインする（リダイレクトURIに supabase.co を使わない）。
- * ないときは従来の OAuth リダイレクトのボタンを出す。
+ * Google のスクリプトを読めないとき（通信が不安定、広告ブロックなど）は、読み込み直しを案内する。
+ * （以前の OAuth リダイレクト方式は、Google 側のリダイレクトURIを外したため使わない）
  */
 const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '').trim();
 const GIS_ENABLED = /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(CLIENT_ID);
@@ -55,7 +56,7 @@ async function makeNonce(): Promise<{ raw: string; hashed: string }> {
 
 export default function GoogleLogin({ next, className = 'btn primary big' }: { next: string; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
-  const [fallback, setFallback] = useState(!GIS_ENABLED);
+  const [failed, setFailed] = useState(!GIS_ENABLED);
 
   useEffect(() => {
     if (!GIS_ENABLED || !supabase) return;
@@ -86,7 +87,7 @@ export default function GoogleLogin({ next, className = 'btn primary big' }: { n
         const width = Math.min(320, Math.max(200, box.current.clientWidth || 280));
         gid.renderButton(box.current, { type: 'standard', theme: 'outline', size: 'large', shape: 'pill', text: 'signin_with', locale: 'ja', width });
       } catch {
-        if (!cancelled) setFallback(true);
+        if (!cancelled) setFailed(true);
       }
     })();
     return () => {
@@ -94,11 +95,16 @@ export default function GoogleLogin({ next, className = 'btn primary big' }: { n
     };
   }, [next]);
 
-  if (fallback) {
+  if (failed) {
     return (
-      <button className={className} onClick={() => signInWithGoogle(next)}>
-        {t('loginWithGoogle')}
-      </button>
+      <div className="gis-failed">
+        <p className="notice">{t(GIS_ENABLED ? 'gisLoadFailed' : 'gisNotConfigured')}</p>
+        {GIS_ENABLED && (
+          <button className={className} onClick={() => location.reload()}>
+            {t('reload')}
+          </button>
+        )}
+      </div>
     );
   }
   return <div ref={box} className="gis-button" />;

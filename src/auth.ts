@@ -23,16 +23,6 @@ export function rememberNext(next: string) {
   }
 }
 
-/** 従来の OAuth リダイレクトでログインする（VITE_GOOGLE_CLIENT_ID がないときの予備） */
-export async function signInWithGoogle(next = '/my') {
-  if (!supabase) return;
-  rememberNext(next);
-  await supabase.auth.signInWithOAuth({
-    provider: 'google',
-    options: { redirectTo: `${location.origin}/auth/callback` },
-  });
-}
-
 /** ログイン後に戻る画面（一度読んだら消す） */
 export function takeNext(): string {
   try {

@@ -1,5 +1,6 @@
 // 利用規約・プライバシーポリシーの本文（F-36）
 // 規約を改定したら TERMS_VERSION と、DB の app.settings.terms_version を同じ値に変える
+// TERMS_VERSION は同意した版を記録するための識別子（表示する制定日・改定日とは別。制定日は2026年11月29日）
 // （主催者登録のときに同意した版として記録する）
 
 export const TERMS_VERSION = '2026-12-01';
@@ -12,7 +13,7 @@ export interface LegalSection {
 
 export const TERMS: { title: string; updated: string; intro: string; sections: LegalSection[] } = {
   title: '利用規約',
-  updated: '2026年12月1日 制定',
+  updated: '2026年11月29日 制定',
   intro: `この利用規約（以下「本規約」）は、${OPERATOR}（以下「運営者」）が提供する「Competta」（以下「本サービス」）の利用条件を定めるものです。本サービスを利用するすべての方は、本規約に同意したうえでご利用ください。`,
   sections: [
     {
@@ -130,7 +131,7 @@ export const TERMS: { title: string; updated: string; intro: string; sections: L
 
 export const PRIVACY: { title: string; updated: string; intro: string; sections: LegalSection[] } = {
   title: 'プライバシーポリシー',
-  updated: '2026年12月1日 制定',
+  updated: '2026年11月29日 制定',
   intro: `${OPERATOR}（以下「運営者」）は、「Competta」（以下「本サービス」）における利用者の情報の取り扱いについて、次のとおり定めます。`,
   sections: [
     {

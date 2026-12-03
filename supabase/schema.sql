@@ -29,6 +29,7 @@ create table if not exists app.settings (
   max_custom_penalties  int  not null default 10,
   max_compes_per_day    int  not null default 20,          -- 主催者1人あたりのコンペ作成数（日本時間の1日）
   max_checklist_items   int  not null default 30,          -- 準備チェックリストの項目数（基本設定・コンペごと）
+  max_roster            int  not null default 200,         -- ハンデの名簿の人数（主催者1人あたり）
   admin_emails          text[] not null default '{}',      -- 全体管理者（SQL Editor で登録）
   terms_version         text not null default '2026-12-01',
   contact_enabled       boolean not null default false,
@@ -36,6 +37,7 @@ create table if not exists app.settings (
 );
 insert into app.settings (id) values (true) on conflict (id) do nothing;
 alter table app.settings add column if not exists max_checklist_items int not null default 30;
+alter table app.settings add column if not exists max_roster int not null default 200;
 
 -- 主催者（Supabase Auth のユーザーと1対1）
 create table if not exists app.organizers (
@@ -77,6 +79,10 @@ create index if not exists competitions_owner_idx on app.competitions(owner_id);
 alter table app.competitions add column if not exists checklist_enabled boolean not null default false;
 alter table app.competitions add column if not exists checklist_created boolean not null default false;
 alter table app.organizers add column if not exists checklist_saved boolean not null default false;
+-- スコアと表彰式（4.11）：使うか（既定は使わない）、結果を公開したか、飛び賞の順位
+alter table app.competitions add column if not exists scoring_enabled boolean not null default false;
+alter table app.competitions add column if not exists results_published boolean not null default false;
+alter table app.competitions add column if not exists tobi_ranks int[] not null default '{5,10,15,20,25,30}';
 create index if not exists competitions_event_date_idx on app.competitions(event_date);
 
 create table if not exists app.groups (
@@ -98,6 +104,11 @@ create table if not exists app.members (
   unique (compe_id, name)
 );
 create index if not exists members_compe_idx on app.members(compe_id);
+-- スコアと表彰式（4.11）：固定ハンデ（小数1桁、プラスハンデはマイナスの値）とラウンド後の前半・後半の合計
+alter table app.members add column if not exists handicap numeric(3,1) check (handicap between -10 and 54);
+alter table app.members add column if not exists score_front int check (score_front between 1 and 99);
+alter table app.members add column if not exists score_back int check (score_back between 1 and 99);
+alter table app.members add column if not exists withdrawn boolean not null default false;
 -- 2026-11-28 名前の上限を30文字に変更（作成済みのデータベースにも反映する）
 alter table app.members drop constraint if exists members_name_check;
 alter table app.members add constraint members_name_check check (char_length(name) between 1 and 30);
@@ -189,6 +200,16 @@ create table if not exists app.audit_logs (
 );
 create index if not exists audit_logs_compe_idx on app.audit_logs(compe_id, at desc);
 
+-- ハンデの名簿（主催者ごと。4.11）
+create table if not exists app.roster (
+  id           uuid primary key default gen_random_uuid(),
+  organizer_id uuid not null references app.organizers(id) on delete cascade,
+  sort         int  not null,
+  name         text not null check (char_length(name) between 1 and 30),
+  handicap     numeric(3,1) check (handicap between -10 and 54),
+  unique (organizer_id, name)
+);
+
 -- 準備チェックリスト：主催者の基本設定（ひな形）。期限は開催日からの日数（マイナスは前、null は期限なし）
 create table if not exists app.checklist_templates (
   id           uuid primary key default gen_random_uuid(),
@@ -232,7 +253,7 @@ begin
   foreach t in array array['settings', 'organizers', 'competitions', 'groups', 'members', 'member_sessions',
                            'join_attempts', 'hole_settings', 'penalty_types', 'penalty_counts',
                            'contest_leaders', 'olympic_results', 'audit_logs',
-                           'checklist_templates', 'checklist_items'] loop
+                           'checklist_templates', 'checklist_items', 'roster'] loop
     execute format('alter table app.%I enable row level security', t);
   end loop;
 end $$;
@@ -363,6 +384,15 @@ begin
 end $$;
 
 -- 入力画面とダッシュボードで使う「コンペの中身」
+-- ラウンド後の結果（主催者用と、公開後の表彰式用）
+create or replace function app.scores_json(c app.competitions) returns jsonb
+language sql stable security definer set search_path = app, public, extensions as $$
+  select coalesce(jsonb_agg(jsonb_build_object('member_id', m.id, 'front', m.score_front, 'back', m.score_back,
+                                               'withdrawn', m.withdrawn)
+                            order by m.sort, m.name), '[]'::jsonb)
+    from app.members m where m.compe_id = c.id
+$$;
+
 create or replace function app.compe_body(c app.competitions) returns jsonb
 language sql stable security definer set search_path = app, public, extensions as $$
   select jsonb_build_object(
@@ -372,7 +402,8 @@ language sql stable security definer set search_path = app, public, extensions a
                        order by g.number)
         from app.groups g where g.compe_id = c.id), '[]'::jsonb),
     'players', coalesce((
-      select jsonb_agg(jsonb_build_object('member_id', m.id, 'name', m.name, 'group_id', m.group_id)
+      select jsonb_agg(jsonb_build_object('member_id', m.id, 'name', m.name, 'group_id', m.group_id,
+                                          'handicap', case when c.scoring_enabled then m.handicap end)
                        order by g.number nulls last, m.sort, m.name)
         from app.members m
         left join app.groups g on g.id = m.group_id
@@ -408,7 +439,12 @@ language sql stable security definer set search_path = app, public, extensions a
       select jsonb_agg(jsonb_build_object('member_id', o.member_id, 'hole', o.hole, 'state', o.state,
                                           'rank', o.rank, 'made', o.made, 'sand', o.sand,
                                           'updated_by', o.updated_by))
-        from app.olympic_results o where o.compe_id = c.id), '[]'::jsonb)
+        from app.olympic_results o where o.compe_id = c.id), '[]'::jsonb),
+    -- スコアと表彰式：結果（前半・後半）は主催者が公開したあとだけ返す
+    'scoring', jsonb_build_object(
+      'enabled', c.scoring_enabled, 'published', c.scoring_enabled and c.results_published,
+      'tobi', to_jsonb(c.tobi_ranks),
+      'scores', case when c.scoring_enabled and c.results_published then app.scores_json(c) end)
   )
 $$;
 
@@ -653,7 +689,7 @@ begin
     'id', c.id, 'name', c.name, 'event_date', c.event_date, 'course', c.course,
     'status', c.status, 'local_rules', c.local_rules, 'public_token', c.public_token,
     'invite_token', c.invite_token, 'join_mode', c.join_mode, 'join_password', c.join_password,
-    'checklist_enabled', c.checklist_enabled,
+    'checklist_enabled', c.checklist_enabled, 'scoring_enabled', c.scoring_enabled,
     'join_blocked', coalesce(j.blocked, false),
     'member_last_day', app.member_last_day(c),
     'delete_on', (c.event_date + interval '1 year')::date,
@@ -1381,6 +1417,190 @@ begin
   delete from app.checklist_items where compe_id = c.id and not (id = any(v_keep));
   update app.competitions set checklist_created = true where id = c.id;
   return app.checklist_json(c);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- スコアと表彰式（4.11）。ラウンド中のスコアは扱わず、ラウンド後の前半・後半の合計だけを主催者が入力する
+-- 固定ハンデは参加者・ダッシュボードにも見せる。結果は主催者が公開したあとだけ見せる
+-- ---------------------------------------------------------------------
+
+-- ハンデの検査（小数1桁、-10〜54。null は未設定）
+create or replace function app.check_handicap(v jsonb) returns numeric
+language plpgsql immutable as $$
+declare n numeric;
+begin
+  if v is null or jsonb_typeof(v) = 'null' then return null; end if;
+  if jsonb_typeof(v) <> 'number' then perform app.err('invalid_handicap'); end if;
+  n := (v #>> '{}')::numeric;
+  if n not between -10 and 54 or n <> round(n, 1) then perform app.err('invalid_handicap'); end if;
+  return n;
+end $$;
+
+-- 名簿を読む
+create or replace function public.api_roster() returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare o app.organizers;
+begin
+  o := app.require_organizer();
+  return jsonb_build_object('max', (app.cfg()).max_roster, 'items', coalesce((
+    select jsonb_agg(jsonb_build_object('name', r.name, 'handicap', r.handicap) order by r.sort)
+      from app.roster r where r.organizer_id = o.id), '[]'::jsonb));
+end $$;
+
+-- 名簿を保存（並び順のとおり全件置き換え）。p_items = [{name, handicap}]
+create or replace function public.api_save_roster(p_items jsonb) returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare o app.organizers; e jsonb; i int := 0; v_name text;
+begin
+  o := app.require_organizer();
+  if jsonb_typeof(coalesce(p_items, 'null')) <> 'array' then perform app.err('invalid_input'); end if;
+  if jsonb_array_length(p_items) > (app.cfg()).max_roster then perform app.err('limit_roster'); end if;
+  delete from app.roster where organizer_id = o.id;
+  for e in select * from jsonb_array_elements(p_items) loop
+    i := i + 1;
+    v_name := trim(coalesce(e->>'name', ''));
+    if char_length(v_name) not between 1 and 30 then perform app.err('invalid_member_name'); end if;
+    if exists (select 1 from app.roster where organizer_id = o.id and name = v_name) then
+      perform app.err('duplicate_member_name');
+    end if;
+    insert into app.roster (organizer_id, sort, name, handicap)
+    values (o.id, i, v_name, app.check_handicap(e->'handicap'));
+  end loop;
+end $$;
+
+-- コンペでスコアと表彰式を使う・使わない（使わないにしても入力済みの値は消さない）
+create or replace function public.api_set_scoring(p_id uuid, p_on boolean) returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  c := app.own_compe(p_id);
+  update app.competitions set scoring_enabled = coalesce(p_on, false) where id = c.id;
+  perform app.bump(c.id);
+end $$;
+
+-- ハンデ（と参加者の名前）を名簿または自分の別のコンペからコピーする。p_source = 'roster' またはコンペのID
+-- 同じ名前の参加者がいればハンデを上書きし、いなければ参加者として追加する
+create or replace function public.api_copy_handicaps(p_id uuid, p_source text) returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions; src app.competitions; v_added int := 0; v_updated int := 0; v_sort int; e record;
+begin
+  c := app.own_compe(p_id);
+  create temp table if not exists tmp_hc (name text, handicap numeric, sort int) on commit drop;
+  delete from tmp_hc;
+  if p_source = 'roster' then
+    insert into tmp_hc select r.name, r.handicap, r.sort from app.roster r where r.organizer_id = c.owner_id;
+  else
+    begin
+      src := app.own_compe(p_source::uuid);
+    exception when invalid_text_representation then perform app.err('invalid_input');
+    end;
+    if src.id = c.id then perform app.err('invalid_input'); end if;
+    insert into tmp_hc select m.name, m.handicap, m.sort from app.members m where m.compe_id = src.id;
+  end if;
+  if (select count(*) from app.members m where m.compe_id = c.id)
+     + (select count(*) from tmp_hc t where not exists (
+          select 1 from app.members m where m.compe_id = c.id and m.name = t.name)) > (app.cfg()).max_members then
+    perform app.err('limit_members');
+  end if;
+  select coalesce(max(sort), 0) into v_sort from app.members where compe_id = c.id;
+  for e in select * from tmp_hc order by sort loop
+    update app.members set handicap = e.handicap where compe_id = c.id and name = e.name;
+    if found then
+      v_updated := v_updated + 1;
+    else
+      v_sort := v_sort + 1;
+      insert into app.members (compe_id, name, sort, handicap) values (c.id, e.name, v_sort, e.handicap);
+      v_added := v_added + 1;
+    end if;
+  end loop;
+  perform app.bump(c.id);
+  return jsonb_build_object('added', v_added, 'updated', v_updated);
+end $$;
+
+-- 主催者の入力画面用：参加者ごとのハンデと結果
+create or replace function public.api_scores(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  c := app.own_compe(p_id);
+  return jsonb_build_object(
+    'id', c.id, 'name', c.name, 'event_date', c.event_date, 'enabled', c.scoring_enabled,
+    'published', c.results_published, 'tobi', to_jsonb(c.tobi_ranks),
+    'members', coalesce((
+      select jsonb_agg(jsonb_build_object('member_id', m.id, 'name', m.name, 'group', g.number,
+                                          'handicap', m.handicap, 'front', m.score_front, 'back', m.score_back,
+                                          'withdrawn', m.withdrawn)
+                       order by g.number nulls last, m.sort, m.name)
+        from app.members m left join app.groups g on g.id = m.group_id where m.compe_id = c.id), '[]'::jsonb));
+end $$;
+
+-- ハンデと結果を保存。p_rows = [{member_id, handicap, front, back, withdrawn}]、p_tobi = 飛び賞の順位（[5, 10] の形）
+drop function if exists public.api_save_scores(uuid, jsonb, int[]);
+create or replace function public.api_save_scores(p_id uuid, p_rows jsonb, p_tobi jsonb default null) returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions; e jsonb; v_front int; v_back int; v_tobi int[];
+begin
+  c := app.own_compe(p_id);
+  if jsonb_typeof(coalesce(p_rows, 'null')) <> 'array' then perform app.err('invalid_input'); end if;
+  for e in select * from jsonb_array_elements(p_rows) loop
+    v_front := (e->>'front')::int;
+    v_back := (e->>'back')::int;
+    if v_front not between 1 and 99 or v_back not between 1 and 99 then perform app.err('invalid_score'); end if;
+    update app.members
+       set handicap = app.check_handicap(e->'handicap'), score_front = v_front, score_back = v_back,
+           withdrawn = coalesce((e->>'withdrawn')::boolean, false)
+     where id = (e->>'member_id')::uuid and compe_id = c.id;
+    if not found then perform app.err('invalid_input'); end if;
+  end loop;
+  if p_tobi is not null and jsonb_typeof(p_tobi) <> 'null' then
+    if jsonb_typeof(p_tobi) <> 'array' or jsonb_array_length(p_tobi) > 20
+       or exists (select 1 from jsonb_array_elements(p_tobi) x where jsonb_typeof(x) <> 'number') then
+      perform app.err('invalid_input');
+    end if;
+    select coalesce(array_agg(distinct (x #>> '{}')::int order by (x #>> '{}')::int), '{}') into v_tobi
+      from jsonb_array_elements(p_tobi) x;
+    if exists (select 1 from unnest(v_tobi) x where x not between 2 and 100) then perform app.err('invalid_input'); end if;
+    update app.competitions set tobi_ranks = v_tobi where id = c.id;
+  end if;
+  perform app.bump(c.id);
+end $$;
+
+-- 結果を公開する・やめる
+create or replace function public.api_publish_results(p_id uuid, p_on boolean) returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  c := app.own_compe(p_id);
+  if not c.scoring_enabled then perform app.err('invalid_input'); end if;
+  update app.competitions set results_published = coalesce(p_on, false) where id = c.id;
+  perform app.bump(c.id);
+end $$;
+
+-- コンペのハンデを名簿に反映（同じ名前は上書き、いなければ追加。ハンデ未設定の人は対象外）
+create or replace function public.api_roster_from_compe(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions; v_added int := 0; v_updated int := 0; v_sort int; m record;
+begin
+  c := app.own_compe(p_id);
+  if (select count(*) from app.roster r where r.organizer_id = c.owner_id)
+     + (select count(*) from app.members x where x.compe_id = c.id and x.handicap is not null
+          and not exists (select 1 from app.roster r where r.organizer_id = c.owner_id and r.name = x.name))
+     > (app.cfg()).max_roster then
+    perform app.err('limit_roster');
+  end if;
+  select coalesce(max(sort), 0) into v_sort from app.roster where organizer_id = c.owner_id;
+  for m in select x.name, x.handicap from app.members x
+            where x.compe_id = c.id and x.handicap is not null order by x.sort, x.name loop
+    update app.roster set handicap = m.handicap where organizer_id = c.owner_id and name = m.name;
+    if found then
+      v_updated := v_updated + 1;
+    else
+      v_sort := v_sort + 1;
+      insert into app.roster (organizer_id, sort, name, handicap) values (c.owner_id, v_sort, m.name, m.handicap);
+      v_added := v_added + 1;
+    end if;
+  end loop;
+  return jsonb_build_object('added', v_added, 'updated', v_updated);
 end $$;
 
 -- ---------------------------------------------------------------------

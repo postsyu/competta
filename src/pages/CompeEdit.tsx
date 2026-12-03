@@ -285,6 +285,7 @@ export default function CompeEdit({ id }: { id: string }) {
         </label>
       </section>
 
+      <ScoringCard form={form} onChanged={(on) => setForm({ ...form, scoring_enabled: on })} />
       <ChecklistCard form={form} onChanged={(on) => setForm({ ...form, checklist_enabled: on })} />
 
       <section className="card">
@@ -295,6 +296,42 @@ export default function CompeEdit({ id }: { id: string }) {
         </button>
       </section>
     </Page>
+  );
+}
+
+// ---- スコアと表彰式（4.11）。他の設定と別に、すぐ保存する ---------------------------
+function ScoringCard({ form, onChanged }: { form: CompeAdmin; onChanged: (on: boolean) => void }) {
+  const [busy, setBusy] = useState(false);
+  async function set(on: boolean) {
+    setBusy(true);
+    try {
+      await rpc('api_set_scoring', { p_id: form.id, p_on: on });
+      onChanged(on);
+      toast(t(on ? 'scoringOnDone' : 'scoringOffDone'));
+    } catch (e) {
+      toast(errorMessage(e instanceof ApiError ? e.code : 'unknown'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="card">
+      <h2>{t('scoringTitle')}</h2>
+      <p className="hint">{t('scoringCardLead')}</p>
+      <fieldset disabled={busy} className="plain-fieldset">
+        <Switch label={t('useScoring')} on={form.scoring_enabled} onChange={set} />
+      </fieldset>
+      {form.scoring_enabled && (
+        <div className="row gap wrap">
+          <Link href={`/c/${form.id}/scores`} className="btn grow">
+            {t('openScores')}
+          </Link>
+          <Link href={`/c/${form.id}/awards`} className="btn grow">
+            🏆 {t('openAwards')}
+          </Link>
+        </div>
+      )}
+    </section>
   );
 }
 

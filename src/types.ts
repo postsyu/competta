@@ -21,6 +21,7 @@ export interface CompeAdmin {
   join_password: string;
   join_blocked: boolean;
   checklist_enabled: boolean;
+  scoring_enabled: boolean;
   member_last_day: string;
   delete_on: string;
   groups: { number: number; start_time: string }[];
@@ -71,6 +72,7 @@ export interface Player {
   member_id: string;
   name: string;
   group_id: string | null;
+  handicap?: number | null; // スコアと表彰式を使うコンペだけ（4.11）
 }
 
 export interface PenaltyType {
@@ -124,6 +126,7 @@ export interface CompeBody {
   display: { longest: boolean; nearest: boolean };
   olympic: OlympicSettings;
   olympic_results: OlympicResult[];
+  scoring?: import('./awards').Scoring;
 }
 
 /** 入力画面（api_competition_state） */

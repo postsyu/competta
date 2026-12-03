@@ -8,6 +8,7 @@ import { OlympicBoard } from '../OlympicViews';
 import { normalizeBody, visibleBody } from '../stats';
 import { formatDate } from '../stats';
 import type { DashboardData } from '../types';
+import { HandicapList, PublishedResults } from '../AwardsView';
 import { ContestTops, LocalRules, Ranking, StatusBadge } from '../views';
 
 type DashResult = DashboardData | { error: 'not_found' | 'expired' };
@@ -64,9 +65,11 @@ export default function Dashboard({ token }: { token: string }) {
         {!data && !error && <Loading />}
         {data && (
           <>
+            <PublishedResults body={data} />
             <ContestTops body={visibleBody(data)} />
             <Ranking body={visibleBody(data)} />
             <OlympicBoard body={data} />
+            <HandicapList body={data} />
             <LocalRules text={data.compe.local_rules} />
             {/* 広告（最下部）：自動更新では読み直さない。入力画面へのリンク（上部）とは離して置く */}
             <AdSlot />

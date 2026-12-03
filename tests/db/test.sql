@@ -468,6 +468,86 @@ reset role;
 select t.assert(not exists (select 1 from app.checklist_items where compe_id in (t.get('cl0')::uuid, t.get('cl1')::uuid)), 'コンペの削除でチェックリストも消える');
 select t.assert(exists (select 1 from app.organizers where id = '11111111-1111-1111-1111-111111111111' and not checklist_saved), '既定に戻したので saved=false');
 
+\echo '16c. スコアと表彰式・固定ハンデ'
+set role authenticated;
+select t.login('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+-- 名簿
+select public.api_save_roster('[{"name":"山田","handicap":12.4},{"name":"佐藤","handicap":-2.0},{"name":"鈴木","handicap":null}]'::jsonb);
+select t.assert(jsonb_array_length(public.api_roster()->'items') = 3, '名簿を保存できる');
+select t.assert((public.api_roster()->'items'->1->>'handicap')::numeric = -2.0, 'プラスハンデ（マイナスの値）');
+select t.expect_err($$select public.api_save_roster('[{"name":"x","handicap":12.45}]'::jsonb)$$, 'invalid_handicap', 'ハンデは小数1桁まで');
+select t.expect_err($$select public.api_save_roster('[{"name":"x","handicap":55}]'::jsonb)$$, 'invalid_handicap', 'ハンデは54まで');
+select t.expect_err($$select public.api_save_roster('[{"name":"x","handicap":-10.1}]'::jsonb)$$, 'invalid_handicap', 'プラスハンデは10まで');
+select t.expect_err($$select public.api_save_roster('[{"name":"x","handicap":"12"}]'::jsonb)$$, 'invalid_handicap', 'ハンデは数値');
+select t.expect_err($$select public.api_save_roster('[{"name":"x"},{"name":"x"}]'::jsonb)$$, 'duplicate_member_name', '名簿の名前の重複は不可');
+select t.expect_err($$select public.api_save_roster((select jsonb_agg(jsonb_build_object('name', 'p' || g)) from generate_series(1, 201) g))$$, 'limit_roster', '名簿は200人まで');
+select t.assert(jsonb_array_length(public.api_roster()->'items') = 3, '失敗した保存で名簿は変わらない');
+-- コンペ：既定は使わない。使うとハンデが見える
+select t.set('sc1', public.api_create_competition('表彰式テスト', t.today() + 5, '')::text);
+select t.assert((public.api_get_competition_admin(t.get('sc1')::uuid)->>'scoring_enabled')::boolean = false, '既定は使わない');
+select public.api_set_scoring(t.get('sc1')::uuid, true);
+select public.api_save_competition(t.get('sc1')::uuid, '{"name":"表彰式テスト","event_date":"2026-12-20","status":"active","members":[{"name":"山田"},{"name":"高橋"}]}'::jsonb);
+select t.assert((public.api_copy_handicaps(t.get('sc1')::uuid, 'roster')->>'added')::int = 2, '名簿からコピー：いない人は追加');
+select t.assert((select (x->>'handicap')::numeric from jsonb_array_elements(public.api_scores(t.get('sc1')::uuid)->'members') x where x->>'name' = '山田') = 12.4, '同じ名前の人はハンデを上書き');
+select t.assert(jsonb_array_length(public.api_scores(t.get('sc1')::uuid)->'members') = 4, '参加者は4人');
+-- 過去のコンペからコピー
+select t.set('sc2', public.api_create_competition('次のコンペ', t.today() + 30, '')::text);
+select public.api_set_scoring(t.get('sc2')::uuid, true);
+select t.assert((public.api_copy_handicaps(t.get('sc2')::uuid, t.get('sc1'))->>'added')::int = 4, '過去のコンペから名前とハンデをコピー');
+select t.expect_err(format('select public.api_copy_handicaps(%L, %L)', t.get('sc2'), t.get('sc2')), 'invalid_input', '自分自身からはコピーできない');
+select t.expect_err(format('select public.api_copy_handicaps(%L, %L)', t.get('sc2'), 'abc'), 'invalid_input', '不正なコピー元');
+-- 結果の入力
+select t.set('m_yamada', (select x->>'member_id' from jsonb_array_elements(public.api_scores(t.get('sc1')::uuid)->'members') x where x->>'name' = '山田'));
+select t.set('m_sato', (select x->>'member_id' from jsonb_array_elements(public.api_scores(t.get('sc1')::uuid)->'members') x where x->>'name' = '佐藤'));
+select public.api_save_scores(t.get('sc1')::uuid, jsonb_build_array(
+  jsonb_build_object('member_id', t.get('m_yamada'), 'handicap', 12.4, 'front', 48, 'back', 45, 'withdrawn', false),
+  jsonb_build_object('member_id', t.get('m_sato'), 'handicap', -2.0, 'front', 36, 'back', null, 'withdrawn', true)), '[5,10]');
+select t.assert((public.api_scores(t.get('sc1')::uuid)->'tobi') = '[5, 10]'::jsonb, '飛び賞の順位を保存');
+select t.expect_err(format($$select public.api_save_scores(%L, jsonb_build_array(jsonb_build_object('member_id', %L, 'front', 100)))$$, t.get('sc1'), t.get('m_yamada')), 'invalid_score', '打数は99まで');
+select t.expect_err(format($$select public.api_save_scores(%L, '[]', '[1]')$$, t.get('sc1')), 'invalid_input', '飛び賞は2位以上');
+select t.expect_err(format($$select public.api_save_scores(%L, jsonb_build_array(jsonb_build_object('member_id', %L, 'front', 40)))$$, t.get('sc2'), t.get('m_yamada')), 'invalid_input', '別のコンペの参加者には保存できない');
+-- 公開前：ダッシュボードにハンデは出るが結果は出ない
+select t.set('sc1_pub', public.api_get_competition_admin(t.get('sc1')::uuid)->>'public_token');
+select t.login(null);
+reset role;
+set role anon;
+select t.assert((select (x->>'handicap')::numeric from jsonb_array_elements(public.api_dashboard(t.get('sc1_pub'))->'players') x where x->>'name' = '山田') = 12.4, 'ダッシュボードにハンデが出る');
+select t.assert(public.api_dashboard(t.get('sc1_pub'))->'scoring'->'scores' = 'null'::jsonb, '公開前は結果を出さない');
+select t.expect_err(format('select public.api_scores(%L)', t.get('sc1')), 'not_authenticated', 'anon は結果の入力画面を読めない');
+reset role;
+set role authenticated;
+select t.login('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+select public.api_publish_results(t.get('sc1')::uuid, true);
+select t.login(null);
+reset role;
+set role anon;
+select t.assert(jsonb_array_length(public.api_dashboard(t.get('sc1_pub'))->'scoring'->'scores') = 4, '公開後は結果を出す');
+reset role;
+-- 使わないにするとハンデも結果も出さない
+set role authenticated;
+select t.login('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+select public.api_set_scoring(t.get('sc1')::uuid, false);
+select t.assert((select x->'handicap' from jsonb_array_elements(public.api_competition_state(t.get('sc1')::uuid)->'players') x where x->>'name' = '山田') = 'null'::jsonb, '使わないときはハンデを出さない');
+select t.assert(public.api_competition_state(t.get('sc1')::uuid)->'scoring'->'scores' = 'null'::jsonb, '使わないときは結果を出さない');
+select t.assert((select (x->>'handicap')::numeric from jsonb_array_elements(public.api_scores(t.get('sc1')::uuid)->'members') x where x->>'name' = '山田') = 12.4, '使わないにしても値は消えない');
+-- 名簿に反映
+select public.api_save_scores(t.get('sc1')::uuid, jsonb_build_array(jsonb_build_object('member_id', t.get('m_yamada'), 'handicap', 10.0, 'front', 48, 'back', 45)));
+select t.assert((public.api_roster_from_compe(t.get('sc1')::uuid)->>'updated')::int >= 2, '名簿に反映（上書き）');
+select t.assert((select (x->>'handicap')::numeric from jsonb_array_elements(public.api_roster()->'items') x where x->>'name' = '山田') = 10.0, '名簿のハンデが変わる');
+-- 他人は触れない
+select t.login('22222222-2222-2222-2222-222222222222', 'b@example.com');
+select t.expect_err(format('select public.api_scores(%L)', t.get('sc1')), 'forbidden', '他人の結果は見られない');
+select t.expect_err(format($$select public.api_save_scores(%L, '[]')$$, t.get('sc1')), 'forbidden', '他人の結果は保存できない');
+select t.expect_err(format('select public.api_publish_results(%L, true)', t.get('sc1')), 'forbidden', '他人は公開できない');
+select t.expect_err(format('select public.api_roster_from_compe(%L)', t.get('sc1')), 'forbidden', '他人のコンペから名簿に反映できない');
+select t.expect_err(format('select public.api_copy_handicaps(%L, %L)', t.get('compe'), t.get('sc1')), 'forbidden', '他人のコンペからはコピーできない');
+select t.assert(jsonb_array_length(public.api_roster()->'items') = 0, '名簿は主催者ごと');
+-- 後片付け
+select t.login('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+select public.api_delete_competition(t.get('sc1')::uuid);
+select public.api_delete_competition(t.get('sc2')::uuid);
+reset role;
+
 \echo '17. 自動削除'
 insert into auth.users (id, email) values ('44444444-4444-4444-4444-444444444444', 'd@example.com');
 insert into app.organizers (id, display_name, email, terms_version, last_login_at)

@@ -6,6 +6,7 @@ import { useLiveData } from '../hooks';
 import GoogleLogin from '../GoogleLogin';
 import { errorMessage, t } from '../i18n';
 import { navigate } from '../router';
+import { HandicapList, PublishedResults } from '../AwardsView';
 import { ContestTops, LocalRules, Ranking, StatusBadge } from '../views';
 import type { OlympicEntry } from '../olympic';
 import { OlympicBoard, OlympicInput } from '../OlympicViews';
@@ -256,6 +257,11 @@ function InputScreen({
       </div>
       {error && <ErrorBox code={error} onRetry={reload} />}
       {finished && <div className="notice">{t('finishedNotice')}</div>}
+      {raw?.scoring?.published && tab === 'input' && (
+        <button className="btn block results-ready" onClick={() => setTab('summary')}>
+          🏆 {t('resultsReady')}
+        </button>
+      )}
 
       <div className="tabs">
         <button className={tab === 'input' ? 'on' : ''} onClick={() => setTab('input')}>
@@ -268,9 +274,11 @@ function InputScreen({
 
       {tab === 'summary' ? (
         <>
+          {raw && <PublishedResults body={raw} />}
           <ContestTops body={data} />
           <Ranking body={data} />
           <OlympicBoard body={data} />
+          <HandicapList body={data} />
         </>
       ) : (
         <>

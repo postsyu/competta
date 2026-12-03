@@ -30,7 +30,7 @@ export default function My() {
   const [data, setData] = useState<MyCompetitions | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({ name: '', date: '', course: '', checklist: false });
+  const [form, setForm] = useState({ name: '', date: '', course: '', checklist: false, scoring: false, source: '' });
   const [busy, setBusy] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
 
@@ -61,6 +61,11 @@ export default function My() {
         // オフのときは引数を送らない（DB の既定値はオフ）
         ...(form.checklist ? { p_checklist: true } : {}),
       });
+      // スコアと表彰式（4.11）：使うならオンにして、選んだ所からハンデ（と参加者）をコピー
+      if (form.scoring) {
+        await rpc('api_set_scoring', { p_id: id, p_on: true });
+        if (form.source) await rpc('api_copy_handicaps', { p_id: id, p_source: form.source });
+      }
       navigate(`/c/${id}/edit`);
     } catch (e) {
       setError(e instanceof ApiError ? e.code : 'unknown');
@@ -137,6 +142,10 @@ export default function My() {
             <Link href="/my/checklist" className="small-link">
               {t('checklistTemplateLink')}
             </Link>
+            {'　'}
+            <Link href="/my/roster" className="small-link">
+              {t('rosterLink')}
+            </Link>
           </p>
           {creating ? (
             <section className="card form">
@@ -154,6 +163,22 @@ export default function My() {
               </label>
               <Switch label={t('useChecklist')} on={form.checklist} onChange={(v) => setForm({ ...form, checklist: v })} />
               <small className="muted">{t('useChecklistHint')}</small>
+              <Switch label={t('useScoring')} on={form.scoring} onChange={(v) => setForm({ ...form, scoring: v })} />
+              <small className="muted">{t('useScoringHint')}</small>
+              {form.scoring && (
+                <label>
+                  {t('copyHandicapFrom')}
+                  <select value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>
+                    <option value="">{t('copyNone')}</option>
+                    <option value="roster">{t('copyFromRoster')}</option>
+                    {data.competitions.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.event_date} {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button className="btn primary" disabled={busy || !form.name.trim() || !form.date} onClick={create}>
                 {busy ? t('saving') : t('create')}
               </button>

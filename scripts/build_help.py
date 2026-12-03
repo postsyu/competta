@@ -108,6 +108,13 @@ def toc_html(tokens) -> str:
     return '<ul>' + items(first['children']) + items(rest) + '</ul>'
 
 
+def finish(page: str, path: str) -> str:
+    """公開用の仕上げ：ヘルプ内のリンクを拡張子なしの URL にそろえ（.html はリダイレクトになるため）、
+    検索エンジン向けに正規の URL（canonical）を入れる"""
+    page = re.sub(r'href="([a-z]+)\.html(#[^"]*)?"', lambda m: f'href="{m.group(1)}{m.group(2) or ""}"', page)
+    return page.replace('</head>', f'<link rel="canonical" href="{SITE}{path}">\n</head>', 1)
+
+
 def build(name: str, title: str) -> None:
     md = markdown.Markdown(extensions=['tables', 'toc'], extension_configs={'toc': {'toc_depth': '1-2'}})
     body = md.convert((SRC / f'{name}.md').read_text(encoding='utf-8'))
@@ -122,7 +129,8 @@ def build(name: str, title: str) -> None:
     )
     desc = DESCRIPTIONS.get(name, '')
     (OUT / f'{name}.html').write_text(
-        TEMPLATE.format(title=html.escape(title), nav=nav, body=body, desc=html.escape(desc), ad=ad_html()), encoding='utf-8')
+        finish(TEMPLATE.format(title=html.escape(title), nav=nav, body=body, desc=html.escape(desc), ad=ad_html()),
+               f'/help/{name}'), encoding='utf-8')
 
 
 # 広告（要件定義書 9章）：ADSENSE_CLIENT と ADSENSE_SLOT を環境変数で渡して実行したときだけ本文の下に入れる
@@ -167,7 +175,8 @@ def build_index() -> None:
 </div>'''
     nav = ' '.join(f'<a href="{n}.html">{html.escape(t)}</a>' for n, t in PAGES.items())
     (OUT / 'index.html').write_text(
-        TEMPLATE.format(title='使い方', nav=nav, body=body, desc=html.escape(DESCRIPTIONS['index']), ad=''), encoding='utf-8')
+        finish(TEMPLATE.format(title='使い方', nav=nav, body=body, desc=html.escape(DESCRIPTIONS['index']), ad=''),
+               '/help/'), encoding='utf-8')
     # 以前のリンク（/help/quick.html）からも開けるように残す
     (OUT / 'quick.html').write_text('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=./"><link rel="canonical" href="./"><a href="./">使い方</a>', encoding='utf-8')
 

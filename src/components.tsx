@@ -41,7 +41,14 @@ export function Page({
         <div className="appbar-right">
           {right}
           {help && (
-            <a href={`/help/${help}`} className="icon-btn appbar-help" aria-label={t('helpLink')} title={t('helpLink')}>
+            <a
+              href={`/help/${help}`}
+              target="_blank"
+              rel="noopener"
+              className="icon-btn appbar-help"
+              aria-label={t('helpLink')}
+              title={t('helpLink')}
+            >
               ？
             </a>
           )}

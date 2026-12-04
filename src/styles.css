@@ -462,3 +462,7 @@ a.btn.block { display: flex; }
 .screen { flex: 0 0 62%; max-width: 240px; margin: 0; scroll-snap-align: start; }
 .screen img { width: 100%; height: auto; border-radius: 14px; border: 1px solid #e0e6e2; box-shadow: 0 2px 8px rgba(0,0,0,.08); display: block; }
 .screen figcaption { font-size: .8rem; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+.toc-card .toc { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0; }
+.toc-card .toc-chip { border-radius: 10px; text-align: left; padding: 10px 12px; font-weight: 600; }
+[id^='sec-'] { scroll-margin-top: 68px; }
+.to-top { position: fixed; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 20; border-radius: 999px; padding: 8px 14px; background: #fff; border: 1px solid #c9d3cd; box-shadow: 0 2px 8px rgba(0,0,0,.15); color: var(--green); font-weight: 700; font-size: .85rem; width: auto; min-height: 0; cursor: pointer; }

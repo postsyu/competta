@@ -22,9 +22,9 @@ export default function Logs({ id }: { id: string }) {
   }, [ready, session, load]);
 
   return (
-    <Page
+    <Page help="manual#logs"
       title={t('logs')}
-      back={`/c/${id}/edit`}
+      back={`/c/${id}/home`}
       right={
         <button className="btn small ghost" aria-label="更新" onClick={load}>
           ↻

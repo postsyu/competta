@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, dashboardUrl, inviteUrl, rpc } from '../api';
 import { useSession } from '../auth';
-import { ErrorBox, Link, Loading, Page, Switch, copyText, toast } from '../components';
+import { ErrorBox, Loading, Page, Switch, copyText, toast } from '../components';
 import GoogleLogin from '../GoogleLogin';
-import { errorMessage, t } from '../i18n';
+import { t } from '../i18n';
+import { inviteMessage } from '../invite';
 import { MEMBER_NAME_MAX, parseMemberLines } from '../members';
-import { navigate } from '../router';
+import { navigate, scrollToHash } from '../router';
 import type { CompeAdmin, CompeStatus, Holes, JoinMode } from '../types';
 
 const HOLES = Array.from({ length: 18 }, (_, i) => i + 1);
@@ -30,6 +31,12 @@ export default function CompeEdit({ id }: { id: string }) {
       setError(e instanceof ApiError ? e.code : 'unknown');
     }
   }, [id]);
+
+  // 「#members」などで開かれたら、その欄まで移る（最初の読み込みのときだけ）
+  const loaded = form !== null;
+  useEffect(() => {
+    if (loaded) scrollToHash();
+  }, [loaded]);
 
   useEffect(() => {
     if (ready && session) load();
@@ -91,6 +98,8 @@ export default function CompeEdit({ id }: { id: string }) {
             hidden_standard: form.standard_penalties.filter((x) => x.hidden).map((x) => x.code),
           },
           olympic: form.olympic,
+          scoring_enabled: form.scoring_enabled,
+          checklist_enabled: form.checklist_enabled,
         },
       });
       toast(t('saved'));
@@ -117,7 +126,8 @@ export default function CompeEdit({ id }: { id: string }) {
   return (
     <Page
       title={t('compeSettings')}
-      back="/my"
+      back={`/c/${id}/home`}
+      help="manual#settings"
       footer={
         <div className="sticky-footer">
           {dirty && <p className="hint center-text">{t('unsaved')}</p>}
@@ -129,9 +139,33 @@ export default function CompeEdit({ id }: { id: string }) {
     >
       {error && <ErrorBox code={error} />}
 
+      <nav className="toc" aria-label={t('tocLabel')}>
+        {(
+          [
+            ['invite', 'inviteTitle'],
+            ['basic', 'basicInfo'],
+            ['members', 'membersTitle'],
+            ['holes', 'targetHoles'],
+            ['penalties', 'customPenalties'],
+            ['display', 'displaySettings'],
+            ['olympic', 'olympicSettings'],
+            ['features', 'featuresShort'],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            className="toc-chip"
+            onClick={() => document.getElementById(`sec-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          >
+            {t(label)}
+          </button>
+        ))}
+      </nav>
+
       <InviteCard form={form} onChanged={load} />
 
-      <section className="card form">
+      <section className="card form" id="sec-basic">
         <h2>{t('basicInfo')}</h2>
         <label>
           {t('compeName')}
@@ -155,19 +189,11 @@ export default function CompeEdit({ id }: { id: string }) {
             ))}
           </select>
         </label>
-        <div className="row gap wrap">
-          <Link href={`/c/${id}`} className="btn small">
-            {t('openInput')}
-          </Link>
-          <Link href={`/c/${id}/logs`} className="btn small">
-            {t('logs')}
-          </Link>
-        </div>
       </section>
 
       <MembersCard form={form} update={update} />
 
-      <section className="card">
+      <section className="card" id="sec-holes">
         <h2>{t('targetHoles')}</h2>
         {HOLE_KINDS.map((k) => (
           <div key={k} className="hole-pick">
@@ -198,7 +224,7 @@ export default function CompeEdit({ id }: { id: string }) {
         ))}
       </section>
 
-      <section className="card">
+      <section className="card" id="sec-penalties">
         <h2>{t('customPenalties')}</h2>
         <p className="hint">{t('standardPenalties')}</p>
         {form.custom_penalties.map((p, i) => (
@@ -231,7 +257,7 @@ export default function CompeEdit({ id }: { id: string }) {
         </button>
       </section>
 
-      <section className="card">
+      <section className="card" id="sec-display">
         <h2>{t('displaySettings')}</h2>
         <p className="hint">{t('displaySettingsHint')}</p>
         <div className="switch-list">
@@ -260,7 +286,7 @@ export default function CompeEdit({ id }: { id: string }) {
         </div>
       </section>
 
-      <section className="card">
+      <section className="card" id="sec-olympic">
         <h2>{t('olympicSettings')}</h2>
         <p className="hint">{t('olympicSettingsHint')}</p>
         <div className="switch-list">
@@ -285,8 +311,13 @@ export default function CompeEdit({ id }: { id: string }) {
         </label>
       </section>
 
-      <ScoringCard form={form} onChanged={(on) => setForm({ ...form, scoring_enabled: on })} />
-      <ChecklistCard form={form} onChanged={(on) => setForm({ ...form, checklist_enabled: on })} />
+      <section className="card" id="sec-features">
+        <h2>{t('featuresSettings')}</h2>
+        <Switch label={t('useScoring')} on={form.scoring_enabled} onChange={(v) => update({ scoring_enabled: v })} />
+        <p className="hint">{t('scoringCardLead')}</p>
+        <Switch label={t('useChecklist')} on={form.checklist_enabled} onChange={(v) => update({ checklist_enabled: v })} />
+        <p className="hint">{t('checklistCardLead')}</p>
+      </section>
 
       <section className="card">
         <h2>{t('dangerZone')}</h2>
@@ -296,73 +327,6 @@ export default function CompeEdit({ id }: { id: string }) {
         </button>
       </section>
     </Page>
-  );
-}
-
-// ---- スコアと表彰式（4.11）。他の設定と別に、すぐ保存する ---------------------------
-function ScoringCard({ form, onChanged }: { form: CompeAdmin; onChanged: (on: boolean) => void }) {
-  const [busy, setBusy] = useState(false);
-  async function set(on: boolean) {
-    setBusy(true);
-    try {
-      await rpc('api_set_scoring', { p_id: form.id, p_on: on });
-      onChanged(on);
-      toast(t(on ? 'scoringOnDone' : 'scoringOffDone'));
-    } catch (e) {
-      toast(errorMessage(e instanceof ApiError ? e.code : 'unknown'), 'error');
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <section className="card">
-      <h2>{t('scoringTitle')}</h2>
-      <p className="hint">{t('scoringCardLead')}</p>
-      <fieldset disabled={busy} className="plain-fieldset">
-        <Switch label={t('useScoring')} on={form.scoring_enabled} onChange={set} />
-      </fieldset>
-      {form.scoring_enabled && (
-        <div className="row gap wrap">
-          <Link href={`/c/${form.id}/scores`} className="btn grow">
-            {t('openScores')}
-          </Link>
-          <Link href={`/c/${form.id}/awards`} className="btn grow">
-            🏆 {t('openAwards')}
-          </Link>
-        </div>
-      )}
-    </section>
-  );
-}
-
-// ---- 準備チェックリスト（F-17a・F-43）。他の設定と別に、すぐ保存する -------------------
-function ChecklistCard({ form, onChanged }: { form: CompeAdmin; onChanged: (on: boolean) => void }) {
-  const [busy, setBusy] = useState(false);
-  async function set(on: boolean) {
-    setBusy(true);
-    try {
-      await rpc('api_set_checklist_enabled', { p_id: form.id, p_on: on });
-      onChanged(on);
-      toast(t(on ? 'checklistOnDone' : 'checklistOffDone'));
-    } catch (e) {
-      toast(errorMessage(e instanceof ApiError ? e.code : 'unknown'), 'error');
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <section className="card">
-      <h2>{t('checklistTitle')}</h2>
-      <p className="hint">{t('checklistCardLead')}</p>
-      <fieldset disabled={busy} className="plain-fieldset">
-        <Switch label={t('useChecklist')} on={form.checklist_enabled} onChange={set} />
-      </fieldset>
-      {form.checklist_enabled && (
-        <Link href={`/c/${form.id}/checklist`} className="btn block">
-          {t('openChecklist')}
-        </Link>
-      )}
-    </section>
   );
 }
 
@@ -382,10 +346,7 @@ function InviteCard({ form, onChanged }: { form: CompeAdmin; onChanged: () => Pr
 
   const invite = inviteUrl(form.invite_token);
   const dash = dashboardUrl(form.public_token);
-  const message =
-    t('inviteMessage', { name: form.name, date: form.event_date, url: invite }) +
-    (form.join_mode === 'password' ? t('inviteMessagePw', { pw: form.join_password }) : '') +
-    t('inviteMessageDash', { dash });
+  const message = inviteMessage(form);
 
   const applyJoin = async () => {
     setBusy(true);
@@ -413,7 +374,7 @@ function InviteCard({ form, onChanged }: { form: CompeAdmin; onChanged: () => Pr
   };
 
   return (
-    <section className="card">
+    <section className="card" id="sec-invite">
       <h2>{t('inviteTitle')}</h2>
       {form.join_blocked && <p className="notice">{t('joinBlocked')}</p>}
       {error && <ErrorBox code={error} />}
@@ -446,11 +407,11 @@ function InviteCard({ form, onChanged }: { form: CompeAdmin; onChanged: () => Pr
       <h3>{t('inviteUrl')}</h3>
       <div className="url-box">
         <code>{invite}</code>
-        <button className="btn small" onClick={() => copyText(invite)}>
+        <button className="btn small" onClick={() => (copyText(invite), void rpc('api_mark_invite_shared', { p_id: form.id }).catch(() => {}))}>
           {t('copy')}
         </button>
       </div>
-      <button className="btn primary block" disabled={changed} onClick={() => copyText(message)}>
+      <button className="btn primary block" disabled={changed} onClick={() => (copyText(message), void rpc('api_mark_invite_shared', { p_id: form.id }).catch(() => {}))}>
         {t('copyInvite')}
       </button>
       <p className="hint">{t('memberLastDay', { date: form.member_last_day })}</p>
@@ -523,7 +484,7 @@ function MembersCard({ form, update }: { form: CompeAdmin; update: (p: Partial<C
   };
 
   return (
-    <section className="card">
+    <section className="card" id="sec-members">
       <div className="row between">
         <h2>{t('membersTitle')}</h2>
         <span className="muted">{t('membersCount', { n: form.members.length, max: form.limits.members })}</span>

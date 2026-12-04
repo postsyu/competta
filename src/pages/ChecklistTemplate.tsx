@@ -95,7 +95,7 @@ export default function ChecklistTemplate() {
 
   if (ready && !session) {
     return (
-      <Page title={t('checklistTemplateTitle')} back="/my">
+      <Page help="manual#checklist" title={t('checklistTemplateTitle')} back="/my">
         <div className="card center">
           <GoogleLogin next="/my/checklist" className="btn primary big" />
         </div>
@@ -104,7 +104,7 @@ export default function ChecklistTemplate() {
   }
 
   return (
-    <Page
+    <Page help="manual#checklist"
       title={t('checklistTemplateTitle')}
       back="/my"
       footer={

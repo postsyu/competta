@@ -78,7 +78,7 @@ export default function Join({ token }: { token: string }) {
   const longNames = (members ?? []).some((m) => [...m.name].length > 8);
 
   return (
-    <Page title={t('joinTitle')}>
+    <Page help="manual#join" title={t('joinTitle')}>
       {error && <ErrorBox code={error} />}
       {!info && !error && <Loading />}
       {info && (

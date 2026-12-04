@@ -47,14 +47,14 @@ export default function CompeInput({ id }: { id: string }) {
   }
   if (!ready) {
     return (
-      <Page title={t('appName')}>
+      <Page help="manual#input" title={t('appName')}>
         <Loading />
       </Page>
     );
   }
   if (session) return <InputScreen key="owner" id={id} token={null} />;
   return (
-    <Page title={t('appName')}>
+    <Page help="manual#input" title={t('appName')}>
       <div className="card center">
         <p>{t(expired ? 'sessionExpired' : 'needInvite')}</p>
         <p className="muted">{t('organizerLogin')}</p>
@@ -128,7 +128,7 @@ function InputScreen({
 
   if (!raw || !data) {
     return (
-      <Page title={t('appName')}>
+      <Page help="manual#input" title={t('appName')}>
         {error === 'forbidden' || error === 'not_found' ? (
           // 自分のコンペではない（ダッシュボードのリンクから来た主催者など）・削除済み
           <div className="card center">
@@ -231,13 +231,16 @@ function InputScreen({
   };
 
   const right = data.compe.is_owner ? (
-    <Link href={`/c/${id}/edit`} className="btn small ghost">
-      {t('manage')}
+    <Link href={`/c/${id}/home`} className="btn small ghost">
+      {t('compeHome')}
     </Link>
   ) : null;
+  // 主催者：開催日以降は、ラウンド後の作業（結果の入力・表彰式）への近道を出す
+  const todayJst = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  const afterRound = data.compe.is_owner && raw?.scoring?.enabled && todayJst >= data.compe.event_date;
 
   return (
-    <Page title={data.compe.name} back={data.compe.is_owner ? '/my' : undefined} right={right}>
+    <Page help="manual#input" title={data.compe.name} back={data.compe.is_owner ? `/c/${id}/home` : undefined} right={right}>
       <div className="row between">
         <StatusBadge status={data.compe.status} />
         <Link className="link" href={`/d/${data.compe.public_token}`}>
@@ -257,6 +260,16 @@ function InputScreen({
       </div>
       {error && <ErrorBox code={error} onRetry={reload} />}
       {finished && <div className="notice">{t('finishedNotice')}</div>}
+      {afterRound && (
+        <div className="row gap owner-shortcuts">
+          <Link href={`/c/${id}/scores`} className="btn grow">
+            ⛳ {t('openScores')}
+          </Link>
+          <Link href={`/c/${id}/awards`} className="btn grow">
+            🏆 {t('openAwards')}
+          </Link>
+        </div>
+      )}
       {raw?.scoring?.published && tab === 'input' && (
         <button className="btn block results-ready" onClick={() => setTab('summary')}>
           🏆 {t('resultsReady')}

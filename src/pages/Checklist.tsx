@@ -91,10 +91,10 @@ export default function Checklist({ id }: { id: string }) {
     }
   }
 
-  const back = `/c/${id}/edit`;
+  const back = `/c/${id}/home`;
   if (ready && !session) {
     return (
-      <Page title={t('checklistTitle')} back="/my">
+      <Page help="manual#checklist" title={t('checklistTitle')} back="/my">
         <div className="card center">
           <p>{t('organizerOnly')}</p>
           <GoogleLogin next={`/c/${id}/checklist`} className="btn primary big" />
@@ -104,14 +104,14 @@ export default function Checklist({ id }: { id: string }) {
   }
   if (error) {
     return (
-      <Page title={t('checklistTitle')} back="/my">
+      <Page help="manual#checklist" title={t('checklistTitle')} back="/my">
         <ErrorBox code={error} onRetry={error === 'forbidden' || error === 'not_found' ? undefined : load} />
       </Page>
     );
   }
   if (!data) {
     return (
-      <Page title={t('checklistTitle')} back={back}>
+      <Page help="manual#checklist" title={t('checklistTitle')} back={back}>
         <Loading />
       </Page>
     );
@@ -119,7 +119,7 @@ export default function Checklist({ id }: { id: string }) {
 
   if (!data.enabled) {
     return (
-      <Page title={t('checklistTitle')} back={back}>
+      <Page help="manual#checklist" title={t('checklistTitle')} back={back}>
         <section className="card center">
           <h2>{data.name}</h2>
           <p>{t('checklistOff')}</p>
@@ -133,7 +133,7 @@ export default function Checklist({ id }: { id: string }) {
 
   if (editing) {
     return (
-      <Page
+      <Page help="manual#checklist"
         title={t('checklistEditTitle')}
         back={back}
         footer={
@@ -161,7 +161,7 @@ export default function Checklist({ id }: { id: string }) {
 
   const p = progress(data.items, data.event_date, data.today);
   return (
-    <Page title={t('checklistTitle')} back={back}>
+    <Page help="manual#checklist" title={t('checklistTitle')} back={back}>
       <section className="card">
         <h2>{data.name}</h2>
         <p className="muted">{t('eventDateIs', { date: data.event_date })}</p>

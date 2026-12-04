@@ -15,12 +15,15 @@ export function Page({
   title,
   back,
   right,
+  help,
   children,
   footer,
 }: {
   title: string;
   back?: string;
   right?: ReactNode;
+  /** ヘルプの該当する説明（例：'manual#scoring'）。右上に「？」を出す */
+  help?: string;
   children: ReactNode;
   footer?: ReactNode;
 }) {
@@ -35,7 +38,14 @@ export function Page({
           <span className="appbar-logo">⛳</span>
         )}
         <h1 className="appbar-title">{title}</h1>
-        <div className="appbar-right">{right}</div>
+        <div className="appbar-right">
+          {right}
+          {help && (
+            <a href={`/help/${help}`} className="icon-btn appbar-help" aria-label={t('helpLink')} title={t('helpLink')}>
+              ？
+            </a>
+          )}
+        </div>
       </header>
       <main className="content">{children}</main>
       <Footer />

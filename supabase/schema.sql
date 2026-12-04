@@ -83,6 +83,8 @@ alter table app.organizers add column if not exists checklist_saved boolean not 
 alter table app.competitions add column if not exists scoring_enabled boolean not null default false;
 alter table app.competitions add column if not exists results_published boolean not null default false;
 alter table app.competitions add column if not exists tobi_ranks int[] not null default '{5,10,15,20,25,30}';
+-- コンペのホームの「次にやること」用：招待URL・案内文を最初にコピーした日時
+alter table app.competitions add column if not exists invite_shared_at timestamptz;
 create index if not exists competitions_event_date_idx on app.competitions(event_date);
 
 create table if not exists app.groups (
@@ -511,6 +513,11 @@ language sql stable security definer set search_path = app, public, extensions a
     'id', c.id, 'name', c.name, 'event_date', c.event_date, 'course', c.course, 'status', c.status,
     'delete_on', (c.event_date + interval '1 year')::date,
     'members', (select count(*) from app.members m where m.compe_id = c.id),
+    'invite_shared', c.invite_shared_at is not null,
+    'scoring', case when c.scoring_enabled then jsonb_build_object(
+      'published', c.results_published,
+      'entered', (select count(*) from app.members m where m.compe_id = c.id
+                   and (m.withdrawn or (m.score_front is not null and m.score_back is not null)))) end,
     'checklist', case when c.checklist_enabled then (
       select jsonb_build_object(
                'total', count(*),
@@ -757,6 +764,16 @@ begin
   if jsonb_array_length(coalesce(p_data->'members', '[]')) > s.max_members then perform app.err('limit_members'); end if;
   if jsonb_array_length(coalesce(p_data->'custom_penalties', '[]')) > s.max_custom_penalties then
     perform app.err('limit_custom_penalties');
+  end if;
+
+  -- 機能のオン・オフ（設定画面の保存でまとめて変える。キーがなければ変えない）
+  if p_data ? 'checklist_enabled' then
+    update app.competitions set checklist_enabled = coalesce((p_data->>'checklist_enabled')::boolean, false)
+     where id = c.id returning * into c;
+    if c.checklist_enabled then perform app.ensure_checklist(c); end if;
+  end if;
+  if p_data ? 'scoring_enabled' then
+    update app.competitions set scoring_enabled = coalesce((p_data->>'scoring_enabled')::boolean, false) where id = c.id;
   end if;
 
   update app.competitions
@@ -1601,6 +1618,29 @@ begin
     end if;
   end loop;
   return jsonb_build_object('added', v_added, 'updated', v_updated);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- コンペのホーム（主催者）。進み具合と、招待URL・ダッシュボードURL
+-- ---------------------------------------------------------------------
+create or replace function public.api_compe_home(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  c := app.own_compe(p_id);
+  return app.compe_summary(c) || jsonb_build_object(
+    'invite_token', c.invite_token, 'public_token', c.public_token, 'join_mode', c.join_mode,
+    'join_password', c.join_password, 'today', app.today_jst(),
+    'checklist_enabled', c.checklist_enabled, 'scoring_enabled', c.scoring_enabled);
+end $$;
+
+-- 招待URL・案内文をコピーしたことを記録（「次にやること」の表示用。最初の1回だけ）
+create or replace function public.api_mark_invite_shared(p_id uuid) returns void
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare c app.competitions;
+begin
+  c := app.own_compe(p_id);
+  update app.competitions set invite_shared_at = coalesce(invite_shared_at, now()) where id = c.id;
 end $$;
 
 -- ---------------------------------------------------------------------

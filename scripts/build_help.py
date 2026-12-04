@@ -116,7 +116,7 @@ def finish(page: str, path: str) -> str:
 
 
 def build(name: str, title: str) -> None:
-    md = markdown.Markdown(extensions=['tables', 'toc'], extension_configs={'toc': {'toc_depth': '1-2'}})
+    md = markdown.Markdown(extensions=['tables', 'toc', 'attr_list'], extension_configs={'toc': {'toc_depth': '1-2'}})
     body = md.convert((SRC / f'{name}.md').read_text(encoding='utf-8'))
     # 横に長い表はスクロールできるように包む
     body = re.sub(r'<table>', '<div class="table-wrap"><table>', body).replace('</table>', '</table></div>')

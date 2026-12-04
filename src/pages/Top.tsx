@@ -51,6 +51,26 @@ export default function Top() {
           </a>
         </section>
         <section className="card">
+          <h2>{t('screensTitle')}</h2>
+          <p className="muted small-text">{t('screensLead')}</p>
+          <div className="screens" role="list">
+            {(
+              [
+                ['home', 'screenHome'],
+                ['input', 'screenInput'],
+                ['dashboard', 'screenDashboard'],
+                ['awards', 'screenAwards'],
+                ['checklist', 'screenChecklist'],
+              ] as const
+            ).map(([img, cap]) => (
+              <figure key={img} className="screen" role="listitem">
+                <img src={`/img/screens/${img}.webp`} width={390} height={780} loading="lazy" decoding="async" alt={t(cap)} />
+                <figcaption>{t(cap)}</figcaption>
+              </figure>
+            ))}
+          </div>
+        </section>
+        <section className="card">
           <h2>{t('featuresTitle')}</h2>
           <ul className="feature-list">
             <li>{t('feature1')}</li>

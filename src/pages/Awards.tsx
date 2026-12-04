@@ -40,7 +40,7 @@ export default function Awards({ id }: { id: string }) {
 
   if (ready && !session) {
     return (
-      <Page title={t('awardsPageTitle')} back="/my">
+      <Page help="manual#scoring" title={t('awardsPageTitle')} back="/my">
         <div className="card center">
           <p>{t('organizerOnly')}</p>
           <GoogleLogin next={`/c/${id}/awards`} className="btn primary big" />
@@ -50,21 +50,21 @@ export default function Awards({ id }: { id: string }) {
   }
   if (error) {
     return (
-      <Page title={t('awardsPageTitle')} back="/my">
+      <Page help="manual#scoring" title={t('awardsPageTitle')} back="/my">
         <ErrorBox code={error} onRetry={error === 'forbidden' || error === 'not_found' ? undefined : load} />
       </Page>
     );
   }
   if (!state || !results) {
     return (
-      <Page title={t('awardsPageTitle')} back={`/c/${id}/scores`}>
+      <Page help="manual#scoring" title={t('awardsPageTitle')} back={`/c/${id}/home`}>
         <Loading />
       </Page>
     );
   }
   const date = formatDate(state.compe.event_date);
   return (
-    <Page title={t('awardsPageTitle')} back={`/c/${id}/scores`}>
+    <Page help="manual#scoring" title={t('awardsPageTitle')} back={`/c/${id}/home`}>
       <section className="card">
         <h2>{state.compe.name}</h2>
         <p className="muted">{date}</p>

@@ -548,6 +548,27 @@ select public.api_delete_competition(t.get('sc1')::uuid);
 select public.api_delete_competition(t.get('sc2')::uuid);
 reset role;
 
+\echo '16d. コンペのホーム'
+set role authenticated;
+select t.login('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+select t.set('h1', public.api_create_competition('ホームのテスト', t.today() + 3, '')::text);
+select t.assert((public.api_compe_home(t.get('h1')::uuid)->>'invite_shared')::boolean = false, '最初は招待未共有');
+select t.assert(public.api_compe_home(t.get('h1')::uuid)->>'invite_token' is not null, 'ホームに招待トークン');
+select public.api_mark_invite_shared(t.get('h1')::uuid);
+select t.assert((public.api_compe_home(t.get('h1')::uuid)->>'invite_shared')::boolean, '招待の共有を記録');
+-- 設定の保存で機能をオン・オフ
+select public.api_save_competition(t.get('h1')::uuid, jsonb_build_object('name', 'ホームのテスト', 'event_date', t.today() + 3, 'status', 'preparing', 'checklist_enabled', true, 'scoring_enabled', true, 'members', '[{"name":"山田"}]'::jsonb));
+select t.assert((public.api_compe_home(t.get('h1')::uuid)->'checklist'->>'total')::int = 9, '保存でチェックリストを使う（基本設定からコピー）');
+select t.assert(public.api_compe_home(t.get('h1')::uuid)->'scoring' is not null and (public.api_compe_home(t.get('h1')::uuid)->'scoring'->>'entered')::int = 0, '保存でスコアと表彰式を使う');
+select public.api_save_competition(t.get('h1')::uuid, jsonb_build_object('name', 'ホームのテスト', 'event_date', t.today() + 3, 'status', 'preparing', 'members', '[{"name":"山田"}]'::jsonb));
+select t.assert((public.api_compe_home(t.get('h1')::uuid)->'checklist'->>'total')::int = 9, 'キーがなければ機能は変えない');
+select t.login('22222222-2222-2222-2222-222222222222', 'b@example.com');
+select t.expect_err(format('select public.api_compe_home(%L)', t.get('h1')), 'forbidden', '他人のホームは見られない');
+select t.expect_err(format('select public.api_mark_invite_shared(%L)', t.get('h1')), 'forbidden', '他人のコンペに記録できない');
+select t.login('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+select public.api_delete_competition(t.get('h1')::uuid);
+reset role;
+
 \echo '17. 自動削除'
 insert into auth.users (id, email) values ('44444444-4444-4444-4444-444444444444', 'd@example.com');
 insert into app.organizers (id, display_name, email, terms_version, last_login_at)

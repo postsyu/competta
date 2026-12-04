@@ -419,3 +419,46 @@ input.invalid { border-color: var(--red) !important; background: #fff5f4; }
 .present-nav { display: flex; justify-content: space-between; gap: 12px; }
 .present-nav .btn { flex: 1; }
 .present .btn { color: #1d2622; }
+
+/* コンペのホーム・主催者メニュー・設定の目次 */
+.appbar-help { margin-left: 4px; font-weight: 700; color: #fff; text-decoration: none; }
+.toc { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+.toc-chip { border: 1px solid #d5ddd8; background: #fff; border-radius: 999px; padding: 6px 12px; font-size: .82rem; color: var(--green); min-height: 0; width: auto; cursor: pointer; }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.step { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px dashed #e0e6e2; flex-wrap: wrap; }
+.step:last-child { border-bottom: 0; }
+.step-mark { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #c9d3cd; display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; flex-shrink: 0; color: #fff; }
+.step.done .step-mark { background: var(--green); border-color: var(--green); }
+.step.done .step-label { color: var(--muted); }
+.step.current .step-mark { border-color: var(--green); }
+.step.current .step-label { font-weight: 700; }
+.step-label { flex: 1; min-width: 10em; }
+.strong-text { font-weight: 700; color: var(--green); }
+.home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.home-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 14px 8px; min-height: 88px; border: 1px solid #d5ddd8; border-radius: 12px; background: #fff; color: var(--text, #1d2622); text-decoration: none; font-weight: 600; font-size: .92rem; text-align: center; cursor: pointer; width: auto; }
+.home-tile small { font-weight: 400; font-size: .75rem; color: var(--muted); }
+.home-tile.primary { background: var(--green); border-color: var(--green); color: #fff; }
+.home-tile.primary small { color: #e6f2ec; }
+.home-tile.warn small { color: var(--red); font-weight: 700; }
+.home-icon { font-size: 1.4rem; line-height: 1; }
+.url-box code { display: block; word-break: break-all; font-size: .82rem; background: #f3f6f4; padding: 8px; border-radius: 8px; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px dashed #e0e6e2; margin-top: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 2px; padding: 4px 10px; border-radius: 999px; border: 1px solid #d5ddd8; background: #fff; font-size: .8rem; color: var(--green); text-decoration: none; font-weight: 600; }
+.chip.on { background: #e8f4ee; border-color: #b9dcc8; }
+.chip.warn { color: var(--red); border-color: #f2c4bf; background: #fff5f4; }
+.menu-list { display: flex; flex-direction: column; }
+.menu-item { display: flex; flex-direction: column; padding: 10px 4px; border-bottom: 1px solid #e6ebe8; color: var(--text, #1d2622); text-decoration: none; }
+.menu-item:last-child { border-bottom: 0; }
+.menu-item span { font-weight: 600; }
+.menu-item span::after { content: ' ›'; color: var(--muted); }
+.menu-item small { color: var(--muted); font-size: .8rem; }
+.owner-shortcuts { margin: 8px 0; }
+/* リンクをボタンの形で出すとき（<a class="btn">） */
+a.btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; text-decoration: none; text-align: center; color: var(--text, #1d2622); }
+a.btn.primary { color: #fff; }
+a.btn.ghost { color: #fff; }
+a.btn.block { display: flex; }
+.screens { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; -webkit-overflow-scrolling: touch; }
+.screen { flex: 0 0 62%; max-width: 240px; margin: 0; scroll-snap-align: start; }
+.screen img { width: 100%; height: auto; border-radius: 14px; border: 1px solid #e0e6e2; box-shadow: 0 2px 8px rgba(0,0,0,.08); display: block; }
+.screen figcaption { font-size: .8rem; color: var(--muted); margin-top: 6px; line-height: 1.5; }

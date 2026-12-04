@@ -8,6 +8,7 @@ import Awards from './pages/Awards';
 import Checklist from './pages/Checklist';
 import ChecklistTemplate from './pages/ChecklistTemplate';
 import CompeEdit from './pages/CompeEdit';
+import CompeHome from './pages/CompeHome';
 import Roster from './pages/Roster';
 import Scores from './pages/Scores';
 import CompeInput from './pages/CompeInput';
@@ -44,6 +45,7 @@ export default function App() {
   if (match('/my/roster', path)) return <Roster />;
   let m;
   if ((m = match('/c/:id/edit', path))) return <CompeEdit key={m.id} id={m.id} />;
+  if ((m = match('/c/:id/home', path))) return <CompeHome key={m.id} id={m.id} />;
   if ((m = match('/c/:id/checklist', path))) return <Checklist key={m.id} id={m.id} />;
   if ((m = match('/c/:id/scores', path))) return <Scores key={m.id} id={m.id} />;
   if ((m = match('/c/:id/awards', path))) return <Awards key={m.id} id={m.id} />;

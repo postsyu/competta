@@ -98,7 +98,7 @@ export default function Roster() {
 
   if (ready && !session) {
     return (
-      <Page title={t('rosterTitle')} back="/my">
+      <Page help="manual#scoring" title={t('rosterTitle')} back="/my">
         <div className="card center">
           <GoogleLogin next="/my/roster" className="btn primary big" />
         </div>
@@ -107,7 +107,7 @@ export default function Roster() {
   }
 
   return (
-    <Page
+    <Page help="manual#scoring"
       title={t('rosterTitle')}
       back="/my"
       footer={

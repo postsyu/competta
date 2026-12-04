@@ -29,7 +29,7 @@ export default function Account() {
 
   if (ready && !session) {
     return (
-      <Page title={t('accountTitle')} back="/my">
+      <Page help="manual#login" title={t('accountTitle')} back="/my">
         <div className="card center">
           <GoogleLogin next={'/my/settings'} className="btn primary big" />
         </div>
@@ -65,7 +65,7 @@ export default function Account() {
   };
 
   return (
-    <Page title={t('accountTitle')} back="/my">
+    <Page help="manual#login" title={t('accountTitle')} back="/my">
       {error && <ErrorBox code={error} />}
       {!me ? (
         !error && <Loading />

@@ -165,10 +165,10 @@ export default function Scores({ id }: { id: string }) {
     }
   }
 
-  const back = `/c/${id}/edit`;
+  const back = `/c/${id}/home`;
   if (ready && !session) {
     return (
-      <Page title={t('scoresTitle')} back="/my">
+      <Page help="manual#scoring" title={t('scoresTitle')} back="/my">
         <div className="card center">
           <p>{t('organizerOnly')}</p>
           <GoogleLogin next={`/c/${id}/scores`} className="btn primary big" />
@@ -178,21 +178,21 @@ export default function Scores({ id }: { id: string }) {
   }
   if (error) {
     return (
-      <Page title={t('scoresTitle')} back="/my">
+      <Page help="manual#scoring" title={t('scoresTitle')} back="/my">
         <ErrorBox code={error} onRetry={error === 'forbidden' || error === 'not_found' ? undefined : load} />
       </Page>
     );
   }
   if (!data) {
     return (
-      <Page title={t('scoresTitle')} back={back}>
+      <Page help="manual#scoring" title={t('scoresTitle')} back={back}>
         <Loading />
       </Page>
     );
   }
   if (!data.enabled) {
     return (
-      <Page title={t('scoresTitle')} back={back}>
+      <Page help="manual#scoring" title={t('scoresTitle')} back={back}>
         <section className="card center">
           <h2>{data.name}</h2>
           <p>{t('scoringOff')}</p>
@@ -205,7 +205,7 @@ export default function Scores({ id }: { id: string }) {
   }
 
   return (
-    <Page
+    <Page help="manual#scoring"
       title={t('scoresTitle')}
       back={back}
       footer={

@@ -24,7 +24,15 @@ export function navigate(path: string, opts: { replace?: boolean } = {}) {
   if (opts.replace) history.replaceState(null, '', path);
   else if (location.pathname + location.search !== path) history.pushState(null, '', path);
   window.dispatchEvent(new Event(EVENT));
-  window.scrollTo(0, 0);
+  // 「#members」のような移動先があれば、その画面で読み込みのあとに移る（scrollToHash）
+  if (!path.includes('#')) window.scrollTo(0, 0);
+}
+
+/** 読み込みが終わったら、URL の「#名前」の場所（id="sec-名前"）まで移る */
+export function scrollToHash() {
+  const h = location.hash.slice(1);
+  if (!h) return;
+  setTimeout(() => document.getElementById(`sec-${h}`)?.scrollIntoView({ block: 'start' }), 50);
 }
 
 /** <a href> をアプリ内の移動にする（新しいタブで開く操作などはそのまま） */
@@ -33,7 +41,7 @@ export function onLinkClick(e: MouseEvent<HTMLAnchorElement>) {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   if (a.target || a.origin !== location.origin || a.pathname.startsWith('/help/')) return;
   e.preventDefault();
-  navigate(a.pathname + a.search);
+  navigate(a.pathname + a.search + a.hash);
 }
 
 /** "/c/:id" のようなパターンに一致したらパラメータを返す */

@@ -16,6 +16,7 @@ interface CompeSummary {
   delete_on: string;
   members: number;
   checklist: { total: number; remaining: number; overdue: number } | null;
+  scoring: { published: boolean; entered: number } | null;
 }
 
 interface MyCompetitions {
@@ -66,7 +67,7 @@ export default function My() {
         await rpc('api_set_scoring', { p_id: id, p_on: true });
         if (form.source) await rpc('api_copy_handicaps', { p_id: id, p_source: form.source });
       }
-      navigate(`/c/${id}/edit`);
+      navigate(`/c/${id}/home`);
     } catch (e) {
       setError(e instanceof ApiError ? e.code : 'unknown');
     } finally {
@@ -76,7 +77,7 @@ export default function My() {
 
   if (ready && !session) {
     return (
-      <Page title={t('myPage')}>
+      <Page help="manual#create" title={t('myPage')}>
         <div className="card center">
           <GoogleLogin next={'/my'} className="btn primary big" />
         </div>
@@ -84,21 +85,9 @@ export default function My() {
     );
   }
 
-  const right = (
-    <>
-      {isAdmin && (
-        <Link href="/admin" className="btn small ghost">
-          {t('adminLink')}
-        </Link>
-      )}
-      <Link href="/my/settings" className="btn small ghost">
-        {t('accountTitle')}
-      </Link>
-    </>
-  );
 
   return (
-    <Page title={t('myPage')} right={right}>
+    <Page help="manual#create" title={t('myPage')}>
       {error && <ErrorBox code={error} onRetry={error === 'suspended' ? undefined : load} />}
       {!data ? (
         !error && <Loading />
@@ -112,8 +101,8 @@ export default function My() {
             ) : (
               <ul className="list">
                 {data.competitions.map((c) => (
-                  <li key={c.id} className={c.checklist ? 'list-item has-cl' : 'list-item'}>
-                    <Link href={`/c/${c.id}/edit`} className="compe-row">
+                  <li key={c.id} className="list-item has-cl">
+                    <Link href={`/c/${c.id}/home`} className="compe-row">
                       <span className="list-main">
                         <strong>{c.name}</strong>
                         <small>
@@ -123,30 +112,31 @@ export default function My() {
                       </span>
                       <span className={`badge badge-${c.status}`}>{t(`status_${c.status}`)}</span>
                     </Link>
-                    {c.checklist && (
-                      <Link href={`/c/${c.id}/checklist`} className={`cl-progress${c.checklist.overdue > 0 ? ' overdue' : ''}`}>
-                        {c.checklist.remaining === 0
-                          ? t('checklistDoneBadge')
-                          : c.checklist.overdue > 0
-                            ? t('checklistBadgeOverdue', { n: c.checklist.remaining, m: c.checklist.overdue })
-                            : t('checklistBadge', { n: c.checklist.remaining })}
-                        <span aria-hidden="true"> ›</span>
+                    <div className="row-actions">
+                      <Link href={`/c/${c.id}`} className="chip">
+                        ✎ {t('openInput')}
                       </Link>
-                    )}
+                      {c.scoring && (
+                        <Link href={`/c/${c.id}/awards`} className={c.scoring.published ? 'chip on' : 'chip'}>
+                          🏆 {c.scoring.published ? t('publishedShort') : t('openAwards')}
+                        </Link>
+                      )}
+                      {c.checklist && (
+                        <Link href={`/c/${c.id}/checklist`} className={`chip${c.checklist.overdue > 0 ? ' warn' : ''}`}>
+                          ☑{' '}
+                          {c.checklist.remaining === 0
+                            ? t('checklistDoneBadge')
+                            : c.checklist.overdue > 0
+                              ? t('checklistBadgeOverdue', { n: c.checklist.remaining, m: c.checklist.overdue })
+                              : t('checklistBadge', { n: c.checklist.remaining })}
+                        </Link>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
             )}
           </section>
-          <p className="center">
-            <Link href="/my/checklist" className="small-link">
-              {t('checklistTemplateLink')}
-            </Link>
-            {'　'}
-            <Link href="/my/roster" className="small-link">
-              {t('rosterLink')}
-            </Link>
-          </p>
           {creating ? (
             <section className="card form">
               <label>
@@ -191,6 +181,33 @@ export default function My() {
               {t('newCompe')}
             </button>
           )}
+          <section className="card">
+            <h2>{t('organizerMenu')}</h2>
+            <div className="menu-list">
+              <Link href="/my/roster" className="menu-item">
+                <span>{t('rosterTitle')}</span>
+                <small>{t('rosterMenuHint')}</small>
+              </Link>
+              <Link href="/my/checklist" className="menu-item">
+                <span>{t('checklistTemplateTitle')}</span>
+                <small>{t('checklistMenuHint')}</small>
+              </Link>
+              <Link href="/my/settings" className="menu-item">
+                <span>{t('accountTitle')}</span>
+                <small>{t('accountMenuHint')}</small>
+              </Link>
+              {isAdmin && (
+                <Link href="/admin" className="menu-item">
+                  <span>{t('adminLink')}</span>
+                  <small>{t('adminMenuHint')}</small>
+                </Link>
+              )}
+              <a href="/help/manual#create" className="menu-item">
+                <span>{t('manualLink')}</span>
+                <small>{t('manualMenuHint')}</small>
+              </a>
+            </div>
+          </section>
           {/* 広告（マイページ最下部）：コンペの行や作成ボタンとは間を空けて置く */}
           <div className="ad-gap" />
           <AdSlot />

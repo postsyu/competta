@@ -10,6 +10,12 @@ import { formatDate } from '../stats';
 import type { DashboardData } from '../types';
 import { HandicapList, PublishedResults } from '../AwardsView';
 import { ContestTops, LocalRules, Ranking, StatusBadge } from '../views';
+import { CompeOverview, CourseLinks } from '../OverviewView';
+
+/** 準備中は（結果を公開していなければ）ランキングの代わりにコンペ概要を出す（F-76） */
+function preOverview(d: DashboardData): boolean {
+  return d.compe.status === 'preparing' && !!d.overview && !d.scoring?.published;
+}
 
 type DashResult = DashboardData | { error: 'not_found' | 'expired' };
 
@@ -46,6 +52,11 @@ export default function Dashboard({ token }: { token: string }) {
             {formatDate(data.compe.event_date)} {data.compe.course}
           </p>
         )}
+        {data && !preOverview(data) && (
+          <div className="dash-links">
+            <CourseLinks course_url={data.overview?.course_url} access_url={data.overview?.access_url} />
+          </div>
+        )}
         <div className="dash-foot">
           <p className="live">
             <span className="live-dot" />
@@ -63,7 +74,19 @@ export default function Dashboard({ token }: { token: string }) {
       <main className="content">
         {error && <ErrorBox code={error} onRetry={reload} />}
         {!data && !error && <Loading />}
-        {data && (
+        {/* 準備中はランキングの代わりにコンペ概要（F-76） */}
+        {data && preOverview(data) && (
+          <>
+            <CompeOverview compe={data.compe} body={data} overview={data.overview} />
+            <AdSlot />
+            <p className="center">
+              <Link href="/" className="muted">
+                ⛳ {t('madeWith')}
+              </Link>
+            </p>
+          </>
+        )}
+        {data && !preOverview(data) && (
           <>
             <PublishedResults body={data} />
             <ContestTops body={visibleBody(data)} />

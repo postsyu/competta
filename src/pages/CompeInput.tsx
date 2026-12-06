@@ -7,7 +7,8 @@ import GoogleLogin from '../GoogleLogin';
 import { errorMessage, t } from '../i18n';
 import { navigate } from '../router';
 import { HandicapList, PublishedResults } from '../AwardsView';
-import { ContestTops, LocalRules, Ranking, StatusBadge } from '../views';
+import { ContestTops, HoleNo, LocalRules, Ranking, StatusBadge } from '../views';
+import { CompeOverview } from '../OverviewView';
 import type { OlympicEntry } from '../olympic';
 import { OlympicBoard, OlympicInput } from '../OlympicViews';
 import { countOf, normalizeBody, visibleBody } from '../stats';
@@ -105,7 +106,8 @@ function InputScreen({
     }
   };
   const [groupKey, setGroupKey] = useState<string | null>(null);
-  const [tab, setTab] = useState<'input' | 'summary'>('input');
+  // 最初のタブ：準備中は「概要」、それ以外は「入力」（F-77）
+  const [tabChoice, setTab] = useState<'overview' | 'input' | 'summary' | null>(null);
   const inflight = useRef(0);
   const olySave = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -147,6 +149,7 @@ function InputScreen({
   }
 
   const finished = data.compe.status === 'finished';
+  const tab = tabChoice ?? (data.compe.status === 'preparing' && raw.overview && !raw.scoring?.published ? 'overview' : 'input');
   const isEnglish = data.holes.english.includes(hole);
   const contestKinds: ContestKind[] = (['longest', 'nearest'] as const).filter((k) => data.holes[k].includes(hole));
   const players = data.players.filter((p) => (groupKey === NO_GROUP ? !p.group_id : p.group_id === groupKey));
@@ -277,6 +280,11 @@ function InputScreen({
       )}
 
       <div className="tabs">
+        {raw.overview && (
+          <button className={tab === 'overview' ? 'on' : ''} onClick={() => setTab('overview')}>
+            {t('overviewTab')}
+          </button>
+        )}
         <button className={tab === 'input' ? 'on' : ''} onClick={() => setTab('input')}>
           {t('inputTab')}
         </button>
@@ -285,7 +293,9 @@ function InputScreen({
         </button>
       </div>
 
-      {tab === 'summary' ? (
+      {tab === 'overview' && raw.overview ? (
+        <CompeOverview compe={data.compe} body={raw} overview={raw.overview} />
+      ) : tab === 'summary' ? (
         <>
           {raw && <PublishedResults body={raw} />}
           <ContestTops body={data} />
@@ -301,7 +311,7 @@ function InputScreen({
               ‹
             </button>
             <div className="hole-current">
-              <span className="hole-big">{t('holeN', { n: hole })}</span>
+              <span className="hole-big"><HoleNo hole={hole} restart={data.holes.back_restart} suffix="番" /></span>
               <span className="hole-marks">
                 {isEnglish && <span className="kind kind-english">{t('englishHole')}</span>}
                 {contestKinds.map((k) => (
@@ -318,7 +328,7 @@ function InputScreen({
           <div className="hole-strip">
             {HOLES.map((h) => (
               <button key={h} className={h === hole ? 'on' : ''} onClick={() => setHole(h)}>
-                {h}
+                <HoleNo hole={h} restart={data.holes.back_restart} />
                 <span className="marks">
                   {data.holes.english.includes(h) && t('markEnglish')}
                   {data.holes.longest.includes(h) && t('markLongest')}
@@ -422,7 +432,7 @@ function InputScreen({
         </>
       )}
 
-      <LocalRules text={data.compe.local_rules} />
+      {tab !== 'overview' && <LocalRules text={data.compe.local_rules} />}
     </Page>
   );
 }

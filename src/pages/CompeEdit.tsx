@@ -14,10 +14,13 @@ import { t } from "../i18n";
 import { inviteMessage } from "../invite";
 import { MEMBER_NAME_MAX, parseMemberLines } from "../members";
 import { navigate, scrollToHash } from "../router";
-import type { CompeAdmin, CompeStatus, Holes, JoinMode } from "../types";
+import type { CompeAdmin, CompeStatus, JoinMode } from "../types";
+import { HoleNo } from "../views";
+import { formatDate } from "../stats";
+import { isHttpsUrl } from "../overview";
 
 const HOLES = Array.from({ length: 18 }, (_, i) => i + 1);
-const HOLE_KINDS: (keyof Holes)[] = ["english", "longest", "nearest"];
+const HOLE_KINDS = ["english", "longest", "nearest"] as const;
 const HOLE_LABEL = {
   english: "englishHole",
   longest: "longest",
@@ -96,6 +99,11 @@ export default function CompeEdit({ id }: { id: string }) {
   };
 
   const save = async () => {
+    if (!isHttpsUrl(form.course_url) || !isHttpsUrl(form.access_url)) {
+      setError("invalid_url");
+      window.scrollTo(0, 0);
+      return;
+    }
     if (form.status === "finished" && !window.confirm(t("confirmFinish")))
       return;
     setBusy(true);
@@ -109,6 +117,11 @@ export default function CompeEdit({ id }: { id: string }) {
           course: form.course,
           status: form.status,
           local_rules: form.local_rules,
+          notice: form.notice,
+          course_url: form.course_url.trim(),
+          access_url: form.access_url.trim(),
+          previous_compe_id: form.previous_compe_id,
+          auto_status: form.auto_status,
           groups: form.groups,
           members: form.members.map((m) => ({
             id: m.id ?? null,
@@ -186,6 +199,7 @@ export default function CompeEdit({ id }: { id: string }) {
               ["penalties", "customPenalties"],
               ["display", "displaySettings"],
               ["olympic", "olympicSettings"],
+              ["overview", "overviewShort"],
               ["features", "featuresShort"],
             ] as const
           ).map(([k, label]) => (
@@ -235,6 +249,29 @@ export default function CompeEdit({ id }: { id: string }) {
           />
         </label>
         <label>
+          {t("courseUrl")}
+          <input
+            type="url"
+            inputMode="url"
+            value={form.course_url}
+            maxLength={300}
+            placeholder="https://"
+            onChange={(e) => update({ course_url: e.target.value })}
+          />
+        </label>
+        <label>
+          {t("accessUrl")}
+          <input
+            type="url"
+            inputMode="url"
+            value={form.access_url}
+            maxLength={300}
+            placeholder="https://"
+            onChange={(e) => update({ access_url: e.target.value })}
+          />
+        </label>
+        <p className="hint">{t("courseUrlHint")}</p>
+        <label>
           {t("status")}
           <select
             value={form.status}
@@ -275,13 +312,19 @@ export default function CompeEdit({ id }: { id: string }) {
                       })
                     }
                   >
-                    {h}
+                    <HoleNo hole={h} restart={form.holes.back_restart} />
                   </button>
                 );
               })}
             </div>
           </div>
         ))}
+        <Switch
+          label={t("backRestart")}
+          on={!!form.holes.back_restart}
+          onChange={(v) => update({ holes: { ...form.holes, back_restart: v } })}
+        />
+        <p className="hint">{t("backRestartHint")}</p>
       </section>
 
       <section className="card" id="sec-penalties">
@@ -423,7 +466,22 @@ export default function CompeEdit({ id }: { id: string }) {
         </div>
       </section>
 
-      <section className="card form">
+      <section className="card form" id="sec-overview">
+        <h2>{t("overviewSettings")}</h2>
+        <p className="hint">{t("overviewSettingsHint")}</p>
+        <label>
+          {t("notice")}
+          <textarea
+            rows={4}
+            maxLength={500}
+            value={form.notice}
+            placeholder={t("noticePlaceholder")}
+            onChange={(e) => update({ notice: e.target.value })}
+          />
+        </label>
+        <p className="hint">
+          {t("noticePrivacy")} （{form.notice.length}/500）
+        </p>
         <label>
           {t("localRules")}
           <textarea
@@ -433,6 +491,23 @@ export default function CompeEdit({ id }: { id: string }) {
             onChange={(e) => update({ local_rules: e.target.value })}
           />
         </label>
+        <label>
+          {t("previousRecord")}
+          <select
+            value={form.previous_compe_id ?? ""}
+            onChange={(e) => update({ previous_compe_id: e.target.value || null })}
+          >
+            <option value="">{t("previousNone")}</option>
+            {form.previous_candidates.map((p) => (
+              <option key={p.id} value={p.id}>
+                {formatDate(p.event_date)} {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="hint">
+          {form.previous_candidates.length ? t("previousHint") : t("previousNoCandidates")}
+        </p>
       </section>
 
       <section className="card" id="sec-features">
@@ -449,6 +524,12 @@ export default function CompeEdit({ id }: { id: string }) {
           onChange={(v) => update({ checklist_enabled: v })}
         />
         <p className="hint">{t("checklistCardLead")}</p>
+        <Switch
+          label={t("useAutoStatus")}
+          on={form.auto_status}
+          onChange={(v) => update({ auto_status: v })}
+        />
+        <p className="hint">{t("autoStatusHint")}</p>
       </section>
 
       <section className="card">

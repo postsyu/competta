@@ -13,6 +13,7 @@ import {
   type OlympicEntry,
 } from './olympic';
 import type { CompeBody, Group } from './types';
+import { HoleNo } from './views';
 
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 
@@ -54,7 +55,7 @@ export function OlympicBoard({ body }: { body: CompeBody }) {
                       {r.holes.length === 0 && <li>{t('noPenalties')}</li>}
                       {r.holes.map((h) => (
                         <li key={h.hole}>
-                          {t('holeShort', { n: h.hole })} {h.label}
+                          <HoleNo hole={h.hole} restart={body.holes.back_restart} suffix="H" /> {h.label}
                           {h.label !== 'ギブアップ' && h.label !== 'ダイヤ' && (h.made ? ' ○' : ' ×')}
                           {h.sand && ` ${t('olympicSand')}`}
                           {h.kuzutetsu && ` ${t('olympicKuzutetsu')}`} {signed(h.points)}
@@ -105,7 +106,7 @@ export function OlympicInput({
   const header = (
     <div className="row between">
       <h2>
-        {t('olympic')} · {t('holeN', { n: hole })}
+        {t('olympic')} · <HoleNo hole={hole} restart={body.holes.back_restart} suffix="番" />
       </h2>
       <button className="link-btn" disabled={disabled} onClick={() => onToggleGroup(false)}>
         {t('olympicHide')}

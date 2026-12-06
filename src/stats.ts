@@ -77,6 +77,7 @@ export function visibleBody<T extends CompeBody>(body: T): T {
     ...body,
     penalty_types: types,
     holes: {
+      ...body.holes,
       english: englishShown ? body.holes.english : [],
       longest: body.display.longest ? body.holes.longest : [],
       nearest: body.display.nearest ? body.holes.nearest : [],

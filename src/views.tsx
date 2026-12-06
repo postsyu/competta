@@ -1,10 +1,23 @@
 import { useState } from 'react';
 import { t } from './i18n';
+import { backNumber } from './holes';
 import { penaltyRanking } from './stats';
 import type { CompeBody, CompeStatus, ContestKind } from './types';
 
 export function StatusBadge({ status }: { status: CompeStatus }) {
   return <span className={`badge badge-${status}`}>{t(`status_${status}`)}</span>;
+}
+
+/** ホール番号。後半も1番から数えるコースでは「10(1)」のように後半の番号を小さく添える（4.12） */
+export function HoleNo({ hole, restart, suffix = '' }: { hole: number; restart?: boolean; suffix?: string }) {
+  const b = backNumber(hole, restart);
+  return (
+    <span className="hole-no">
+      {hole}
+      {b !== null && <small className="hole-back">({b})</small>}
+      {suffix}
+    </span>
+  );
 }
 
 // ---- ダッシュボードと入力画面で共通の表示 ----------------------------------
@@ -48,7 +61,7 @@ export function Ranking({ body }: { body: CompeBody }) {
               <ul className="detail">
                 {r.byHole.map((x, i) => (
                   <li key={i}>
-                    {t('holeShort', { n: x.hole })} {x.type} ×{x.count}
+                    <HoleNo hole={x.hole} restart={body.holes.back_restart} suffix="H" /> {x.type} ×{x.count}
                   </li>
                 ))}
               </ul>
@@ -78,7 +91,7 @@ export function ContestTops({ body }: { body: CompeBody }) {
           return (
             <li key={`${it.kind}-${it.hole}`}>
               <span className={`kind kind-${it.kind}`}>{t(it.kind)}</span>
-              <span className="contest-hole">{t('holeShort', { n: it.hole })}</span>
+              <span className="contest-hole"><HoleNo hole={it.hole} restart={body.holes.back_restart} suffix="H" /></span>
               <span className={who ? 'contest-who' : 'contest-who muted'}>{who ?? t('undecided')}</span>
             </li>
           );

@@ -5,6 +5,7 @@ export interface Holes {
   english: number[];
   longest: number[];
   nearest: number[];
+  back_restart?: boolean; // 後半も1番から数えるコース（東・中・西など）。表示だけを変える（4.12）
 }
 
 /** コンペ設定画面のデータ（api_get_competition_admin） */
@@ -22,6 +23,12 @@ export interface CompeAdmin {
   join_blocked: boolean;
   checklist_enabled: boolean;
   scoring_enabled: boolean;
+  notice: string;
+  course_url: string;
+  access_url: string;
+  previous_compe_id: string | null;
+  previous_candidates: { id: string; name: string; event_date: string }[];
+  auto_status: boolean;
   member_last_day: string;
   delete_on: string;
   groups: { number: number; start_time: string }[];
@@ -40,6 +47,7 @@ export interface LogRow {
   actor: string | null;
   target: string | null;
   hole: number | null;
+  back_restart?: boolean; // 後半も1番から数えるコースの10番以降（4.12）
   item: string;
   before_val: string | null;
   after_val: string | null;
@@ -129,6 +137,14 @@ export interface CompeBody {
   scoring?: import('./awards').Scoring;
 }
 
+/** コンペ概要（4.12）：お知らせ・コースのURL・前回の記録（準備中だけ） */
+export interface Overview {
+  notice: string;
+  course_url: string;
+  access_url: string;
+  previous: { name: string; event_date: string; body: CompeBody } | null;
+}
+
 /** 入力画面（api_competition_state） */
 export interface CompeState extends CompeBody {
   compe: {
@@ -142,11 +158,13 @@ export interface CompeState extends CompeBody {
     is_owner: boolean;
     public_token: string;
   };
+  overview: Overview;
   me: { kind: 'owner' | 'member'; member_id: string | null; name: string };
   my_group_id: string | null;
 }
 
 /** ダッシュボード（api_dashboard） */
 export interface DashboardData extends CompeBody {
+  overview: Overview;
   compe: { id: string; name: string; event_date: string; course: string; status: CompeStatus; local_rules: string; version: number };
 }

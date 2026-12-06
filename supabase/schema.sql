@@ -86,6 +86,17 @@ alter table app.competitions add column if not exists tobi_ranks int[] not null 
 -- コンペのホームの「次にやること」用：招待URL・案内文を最初にコピーした日時
 alter table app.competitions add column if not exists invite_shared_at timestamptz;
 create index if not exists competitions_event_date_idx on app.competitions(event_date);
+-- コンペ概要・コース情報・開催の自動制御・後半ホールの表示（4.12）
+alter table app.competitions add column if not exists notice text not null default ''
+  check (char_length(notice) <= 500);
+alter table app.competitions add column if not exists course_url text not null default ''
+  check (char_length(course_url) <= 300 and (course_url = '' or course_url ~ '^https://[^[:space:]]+$'));
+alter table app.competitions add column if not exists access_url text not null default ''
+  check (char_length(access_url) <= 300 and (access_url = '' or access_url ~ '^https://[^[:space:]]+$'));
+alter table app.competitions add column if not exists previous_compe_id uuid
+  references app.competitions(id) on delete set null;
+alter table app.competitions add column if not exists auto_status boolean not null default true;
+alter table app.competitions add column if not exists back_restart boolean not null default false;
 
 create table if not exists app.groups (
   id          uuid primary key default gen_random_uuid(),
@@ -424,7 +435,8 @@ language sql stable security definer set search_path = app, public, extensions a
       'longest', coalesce((select jsonb_agg(h.hole order by h.hole) from app.hole_settings h
                             where h.compe_id = c.id and h.kind = 'longest'), '[]'::jsonb),
       'nearest', coalesce((select jsonb_agg(h.hole order by h.hole) from app.hole_settings h
-                            where h.compe_id = c.id and h.kind = 'nearest'), '[]'::jsonb)),
+                            where h.compe_id = c.id and h.kind = 'nearest'), '[]'::jsonb),
+      'back_restart', c.back_restart),
     'counts', coalesce((
       select jsonb_agg(jsonb_build_object('member_id', pc.member_id, 'hole', pc.hole,
                                           'type_id', pc.penalty_type_id, 'count', pc.count,
@@ -507,10 +519,22 @@ begin
   end if;
 end $$;
 
+-- コンペ概要（4.12）：お知らせ・コースのURLと、前回の記録（準備中の間だけ。選んだコンペの結果が公開済みのときだけ）
+create or replace function app.overview_json(c app.competitions) returns jsonb
+language sql stable security definer set search_path = app, public, extensions as $$
+  select jsonb_build_object(
+    'notice', c.notice, 'course_url', c.course_url, 'access_url', c.access_url,
+    'previous', (select jsonb_build_object('name', p.name, 'event_date', p.event_date, 'body', app.compe_body(p))
+                   from app.competitions p
+                  where c.status = 'preparing' and p.id = c.previous_compe_id and p.owner_id = c.owner_id
+                    and p.scoring_enabled and p.results_published))
+$$;
+
 create or replace function app.compe_summary(c app.competitions) returns jsonb
 language sql stable security definer set search_path = app, public, extensions as $$
   select jsonb_build_object(
     'id', c.id, 'name', c.name, 'event_date', c.event_date, 'course', c.course, 'status', c.status,
+    'course_url', c.course_url, 'access_url', c.access_url,
     'delete_on', (c.event_date + interval '1 year')::date,
     'members', (select count(*) from app.members m where m.compe_id = c.id),
     'invite_shared', c.invite_shared_at is not null,
@@ -697,6 +721,13 @@ begin
     'status', c.status, 'local_rules', c.local_rules, 'public_token', c.public_token,
     'invite_token', c.invite_token, 'join_mode', c.join_mode, 'join_password', c.join_password,
     'checklist_enabled', c.checklist_enabled, 'scoring_enabled', c.scoring_enabled,
+    'notice', c.notice, 'course_url', c.course_url, 'access_url', c.access_url,
+    'previous_compe_id', c.previous_compe_id, 'auto_status', c.auto_status,
+    'previous_candidates', coalesce((
+      select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'event_date', p.event_date)
+                       order by p.event_date desc, p.created_at desc)
+        from app.competitions p
+       where p.owner_id = c.owner_id and p.id <> c.id and p.scoring_enabled and p.results_published), '[]'::jsonb),
     'join_blocked', coalesce(j.blocked, false),
     'member_last_day', app.member_last_day(c),
     'delete_on', (c.event_date + interval '1 year')::date,
@@ -752,7 +783,21 @@ begin
      or (p_data->>'event_date') is null
      or char_length(trim(coalesce(p_data->>'course', ''))) > 80
      or char_length(coalesce(p_data->>'local_rules', '')) > 2000
+     or char_length(coalesce(p_data->>'notice', '')) > 500
      or v_status not in ('preparing', 'active', 'finished') then
+    perform app.err('invalid_input');
+  end if;
+  if coalesce(trim(p_data->>'course_url'), '') !~ '^(https://[^[:space:]]+)?$'
+     or coalesce(trim(p_data->>'access_url'), '') !~ '^(https://[^[:space:]]+)?$'
+     or char_length(trim(coalesce(p_data->>'course_url', ''))) > 300
+     or char_length(trim(coalesce(p_data->>'access_url', ''))) > 300 then
+    perform app.err('invalid_url');
+  end if;
+  -- 前回の記録：自分のほかのコンペで、結果を公開したものだけ
+  if nullif(p_data->>'previous_compe_id', '') is not null and not exists (
+       select 1 from app.competitions p
+        where p.id = (p_data->>'previous_compe_id')::uuid and p.owner_id = c.owner_id and p.id <> c.id
+          and p.scoring_enabled and p.results_published) then
     perform app.err('invalid_input');
   end if;
   -- 終了したコンペを準備中・開催中に戻すときも上限を守る
@@ -782,6 +827,13 @@ begin
          course = trim(coalesce(p_data->>'course', '')),
          status = v_status,
          local_rules = coalesce(p_data->>'local_rules', ''),
+         notice = case when p_data ? 'notice' then coalesce(p_data->>'notice', '') else notice end,
+         course_url = case when p_data ? 'course_url' then trim(coalesce(p_data->>'course_url', '')) else course_url end,
+         access_url = case when p_data ? 'access_url' then trim(coalesce(p_data->>'access_url', '')) else access_url end,
+         previous_compe_id = case when p_data ? 'previous_compe_id'
+                                  then nullif(p_data->>'previous_compe_id', '')::uuid else previous_compe_id end,
+         auto_status = coalesce((p_data->>'auto_status')::boolean, auto_status),
+         back_restart = coalesce((p_data->'holes'->>'back_restart')::boolean, back_restart),
          show_longest = coalesce((p_data->'display'->>'longest')::boolean, show_longest),
          show_nearest = coalesce((p_data->'display'->>'nearest')::boolean, show_nearest),
          hidden_penalties = case when p_data->'display' ? 'hidden_standard'
@@ -905,7 +957,8 @@ begin
   c := app.own_compe(p_compe_id);
   return coalesce((
     select jsonb_agg(row_to_json(x)::jsonb order by x.at desc, x.id desc) from (
-      select l.id, l.at, l.actor_name as actor, l.target_name as target, l.hole, l.item, l.before_val, l.after_val
+      select l.id, l.at, l.actor_name as actor, l.target_name as target, l.hole, l.item, l.before_val, l.after_val,
+             c.back_restart and l.hole >= 10 as back_restart
         from app.audit_logs l
        where l.compe_id = c.id
        order by l.at desc, l.id desc
@@ -1017,6 +1070,7 @@ begin
   c := app.get_compe(p_id);
   a := app.resolve_actor(c, p_token);
   return app.compe_body(c) || jsonb_build_object(
+    'overview', app.overview_json(c),
     'compe', jsonb_build_object(
       'id', c.id, 'name', c.name, 'event_date', c.event_date, 'course', c.course,
       'status', c.status, 'local_rules', c.local_rules, 'version', c.version,
@@ -1227,6 +1281,7 @@ begin
   if not found then return jsonb_build_object('error', 'not_found'); end if;
   if app.today_jst() > c.event_date + 30 then return jsonb_build_object('error', 'expired'); end if;
   return app.compe_body(c) || jsonb_build_object(
+    'overview', app.overview_json(c),
     'compe', jsonb_build_object(
       'id', c.id, 'name', c.name, 'event_date', c.event_date, 'course', c.course, 'status', c.status,
       'local_rules', c.local_rules, 'version', c.version));
@@ -1644,6 +1699,30 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+-- 開催の自動切り替え（4.12・F-83〜F-87）
+--  'start'：開催日の 4:15 に「準備中」なら「開催中」へ
+--  'end'  ：開催日の 22:15 に「終了」でなければ「終了」へ
+-- 定時に1回だけ動くので、そのあと主催者が手で変えた状態は上書きしない
+-- ---------------------------------------------------------------------
+create or replace function app.auto_status(p_phase text) returns int
+language plpgsql security definer set search_path = app, public, extensions as $$
+declare v_id uuid; n int := 0;
+begin
+  if p_phase not in ('start', 'end') then raise exception 'invalid phase'; end if;
+  for v_id in
+    update app.competitions
+       set status = case when p_phase = 'start' then 'active' else 'finished' end
+     where auto_status and event_date = app.today_jst()
+       and ((p_phase = 'start' and status = 'preparing') or (p_phase = 'end' and status <> 'finished'))
+    returning id
+  loop
+    perform app.bump(v_id);
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- ---------------------------------------------------------------------
 -- 毎日の自動削除（pg_cron。日本時間の3:00＝UTC 18:00）
 -- pg_cron が入っていない環境（ローカルのテストなど）では何もしない
 -- ---------------------------------------------------------------------
@@ -1654,6 +1733,15 @@ begin
       perform cron.unschedule('competta-cleanup');
     end if;
     perform cron.schedule('competta-cleanup', '0 18 * * *', 'select app.cleanup()');
+    -- 開催の自動切り替え（日本時間 4:15＝UTC 19:15、22:15＝UTC 13:15）
+    if exists (select 1 from cron.job where jobname = 'competta-auto-start') then
+      perform cron.unschedule('competta-auto-start');
+    end if;
+    perform cron.schedule('competta-auto-start', '15 19 * * *', $j$select app.auto_status('start')$j$);
+    if exists (select 1 from cron.job where jobname = 'competta-auto-end') then
+      perform cron.unschedule('competta-auto-end');
+    end if;
+    perform cron.schedule('competta-auto-end', '15 13 * * *', $j$select app.auto_status('end')$j$);
   end if;
 end $$;
 

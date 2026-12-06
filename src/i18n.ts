@@ -84,7 +84,8 @@ const ja = {
   joinSaved: '参加のしかたを保存しました',
   joinBlocked: 'パスワードの入力ミスが多いため参加を止めています。パスワードを変えてください。',
   copyInvite: '案内文をコピー（LINE用）',
-  inviteMessage: '{name}（{date}）の記録用URLです。\n開いて自分の名前を選んでください。\n{url}',
+  inviteMessage:
+    '{date}開催予定のコンペ概要についてお知らせします。\nコンペ名：{name}\nコンペ概要は以下のページでご確認ください。（開いて自分の名前を選んでください。）\n{url}',
   inviteMessagePw: '\nパスワード：{pw}',
   inviteMessageDash: '\n\n結果はこちらで見られます（ログイン不要）\n{dash}',
   regenerateInvite: '招待URLを作り直す',

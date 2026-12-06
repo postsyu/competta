@@ -1,11 +1,12 @@
-# Supabase の無料プランは1週間使われないと一時停止するので、3日おきに軽い問い合わせを送る
+# Supabase の無料プランは1週間の利用が少ないと一時停止するので、毎日2回、軽い問い合わせを送る
+# （2026-12-06：身内版が3日おきの問い合わせでも一時停止されたため、1日2回に変更）
 # GitHub の Settings → Secrets and variables → Actions → Variables に
 #   VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY（公開用の値）を登録しておく
 name: Keep Supabase awake
 
 on:
   schedule:
-    - cron: '17 3 */3 * *'
+    - cron: '17 3,15 * * *' # 日本時間 12:17 と 0:17
   workflow_dispatch:
 
 permissions:

@@ -8,12 +8,15 @@ import { inviteMessage } from '../invite';
 import { formatDate } from '../stats';
 import type { CompeStatus } from '../types';
 import { StatusBadge } from '../views';
+import { CourseLinks } from '../OverviewView';
 
 export interface CompeHomeData {
   id: string;
   name: string;
   event_date: string;
   course: string;
+  course_url?: string;
+  access_url?: string;
   status: CompeStatus;
   delete_on: string;
   members: number;
@@ -148,6 +151,7 @@ export default function CompeHome({ id }: { id: string }) {
           </div>
           <StatusBadge status={d.status} />
         </div>
+        <CourseLinks course_url={d.course_url} access_url={d.access_url} />
       </section>
 
       <section className="card">

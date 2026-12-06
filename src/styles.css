@@ -159,7 +159,7 @@ input.short { width: 80px; }
 .hole-current { flex: 1; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .hole-big { font-size: 1.8rem; font-weight: 800; }
 .hole-marks { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
-.hole-strip { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+.hole-strip { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
 .hole-strip button {
   min-height: 40px; border: 1px solid var(--line); border-radius: 8px; background: #fff;
   font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; cursor: pointer;
@@ -222,7 +222,7 @@ input.short { width: 80px; }
 .group-edit { padding: 10px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 .group-edit select { flex: 1; }
 .hole-pick { margin-bottom: 12px; }
-.hole-grid { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; margin-top: 6px; }
+.hole-grid { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; margin-top: 6px; }
 .hole-grid button { min-height: 40px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-weight: 700; cursor: pointer; }
 .hole-grid button.on { background: var(--green); color: #fff; border-color: var(--green); }
 .log-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -503,3 +503,26 @@ a.btn.block { display: flex; }
 .faq summary { font-weight: 600; cursor: pointer; }
 .faq p { margin: 8px 0 0; font-size: .88rem; line-height: 1.65; color: #3a4540; }
 .cta { background: #f2f8f4; }
+
+/* ---- コンペ概要・コースのリンク・後半ホールの表示（4.12） ---- */
+.hole-no { white-space: nowrap; }
+.hole-back { font-size: .62em; font-weight: 500; opacity: .7; margin-left: 1px; vertical-align: .12em; }
+/* 狭いマス（ホールの一覧・設定のホール選択）では、後半の番号を数字の下に小さく出す */
+.hole-strip .hole-no, .hole-grid .hole-no { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.05; }
+.hole-strip .hole-back, .hole-grid .hole-back { font-size: .62rem; margin: 0; vertical-align: 0; }
+.hole-grid button { padding: 2px 0; }
+.course-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.course-links .btn { text-decoration: none; }
+.notice-card { border-left: 4px solid var(--green); }
+.event-line { margin: 0; font-size: 1.05rem; }
+.ov-groups { list-style: none; margin: 0; padding: 0; }
+.ov-groups li { padding: 8px 0; border-top: 1px solid var(--line); }
+.ov-groups li:first-child { border-top: 0; padding-top: 0; }
+.ov-group-head { margin-bottom: 2px; }
+.ov-names { line-height: 1.6; }
+.prev-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.prev-list li { display: flex; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+.prev-list li:first-child { border-top: 0; }
+.prev-title { flex: 0 0 9em; color: var(--green-dark); font-weight: 600; }
+.prev-who { flex: 1; }
+.dash-links { margin-top: 4px; }

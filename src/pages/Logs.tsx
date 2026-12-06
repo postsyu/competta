@@ -4,6 +4,7 @@ import { useSession } from '../auth';
 import { ErrorBox, Loading, Page } from '../components';
 import { t } from '../i18n';
 import type { LogRow } from '../types';
+import { HoleNo } from '../views';
 
 /** 入力ログ（主催者だけ。F-17） */
 export default function Logs({ id }: { id: string }) {
@@ -53,7 +54,7 @@ export default function Logs({ id }: { id: string }) {
                 </span>
               </div>
               <div>
-                {l.hole != null && <strong>{t('holeShort', { n: l.hole })} </strong>}
+                {l.hole != null && <strong><HoleNo hole={l.hole} restart={l.back_restart} suffix="H" /> </strong>}
                 {l.item}
                 {l.target && ` · ${l.target}`}
               </div>

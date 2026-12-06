@@ -1,4 +1,5 @@
 // 表彰式の結果（要件定義書 4.11）。ラウンド後の前半・後半の合計と固定ハンデから順位と各賞を出す
+import { holeText } from './holes';
 import type { CompeBody } from './types';
 
 export interface ScoreRow {
@@ -129,7 +130,7 @@ export function computeResults(body: CompeBody & { scoring?: Scoring }, scores: 
       if (!l?.member_id) continue;
       awards.push({
         key: `${kind}${hole}`,
-        title: `${kind === 'longest' ? 'ドラコン' : 'ニアピン'}（${hole}番）`,
+        title: `${kind === 'longest' ? 'ドラコン' : 'ニアピン'}（${holeText(hole, body.holes.back_restart)}番）`,
         winners: [{ member_id: l.member_id, name: nameOf.get(l.member_id) ?? '', detail: '', dup: false }],
       });
     }

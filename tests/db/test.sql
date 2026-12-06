@@ -569,6 +569,75 @@ select t.login('11111111-1111-1111-1111-111111111111', 'owner@example.com');
 select public.api_delete_competition(t.get('h1')::uuid);
 reset role;
 
+\echo '16e. コンペ概要・コースのURL・開催の自動切り替え・後半ホールの表示'
+set role authenticated;
+select t.login('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+-- 前回のコンペ（結果を公開）
+select t.set('p1', public.api_create_competition('前回のコンペ', t.today() - 30, '')::text);
+select public.api_save_competition(t.get('p1')::uuid, jsonb_build_object('name', '前回のコンペ', 'event_date', t.today() - 30, 'status', 'finished', 'scoring_enabled', true, 'members', '[{"name":"山田"}]'::jsonb));
+select t.set('p2', public.api_create_competition('今回のコンペ', t.today() + 10, '')::text);
+select t.assert((public.api_get_competition_admin(t.get('p2')::uuid)->>'auto_status')::boolean, '開催の自動切り替えは既定でオン');
+select t.assert(jsonb_array_length(public.api_get_competition_admin(t.get('p2')::uuid)->'previous_candidates') = 0, '結果が未公開なら前回の候補にならない');
+select public.api_publish_results(t.get('p1')::uuid, true);
+select t.assert(public.api_get_competition_admin(t.get('p2')::uuid)->'previous_candidates'->0->>'id' = t.get('p1'), '公開済みのコンペが前回の候補になる');
+select t.assert(jsonb_array_length(public.api_get_competition_admin(t.get('p1')::uuid)->'previous_candidates') = 0, '自分自身は候補にならない');
+select t.set('base', jsonb_build_object('name', '今回のコンペ', 'event_date', t.today() + 10, 'status', 'preparing', 'members', '[{"name":"佐藤"}]'::jsonb)::text);
+select t.expect_err(format('select public.api_save_competition(%L, %L::jsonb || %L::jsonb)', t.get('p2'), t.get('base'), '{"course_url":"http://example.com"}'), 'invalid_url', 'https 以外のURLは保存できない');
+select t.expect_err(format('select public.api_save_competition(%L, %L::jsonb || %L::jsonb)', t.get('p2'), t.get('base'), '{"access_url":"https://example.com/a b"}'), 'invalid_url', '空白を含むURLは保存できない');
+select t.expect_err(format('select public.api_save_competition(%L, %L::jsonb || jsonb_build_object(''notice'', repeat(''あ'', 501)))', t.get('p2'), t.get('base')), 'invalid_input', 'お知らせは500文字まで');
+select public.api_save_competition(t.get('p2')::uuid, t.get('base')::jsonb || jsonb_build_object(
+  'notice', '7:30 集合', 'course_url', 'https://example.com/course', 'access_url', 'https://example.com/access',
+  'previous_compe_id', t.get('p1'), 'auto_status', false, 'holes', '{"longest":[12],"back_restart":true}'::jsonb));
+select t.set('p2tok', public.api_get_competition_admin(t.get('p2')::uuid)->>'public_token');
+reset role;
+set role anon;
+select t.login(null);
+select t.assert(public.api_dashboard(t.get('p2tok'))->'overview'->>'notice' = '7:30 集合', 'ダッシュボードにお知らせ');
+select t.assert(public.api_dashboard(t.get('p2tok'))->'overview'->>'course_url' = 'https://example.com/course', 'ダッシュボードにコースのURL');
+select t.assert(public.api_dashboard(t.get('p2tok'))->'overview'->'previous'->>'name' = '前回のコンペ', '準備中は前回の記録を出す');
+select t.assert(jsonb_array_length(public.api_dashboard(t.get('p2tok'))->'overview'->'previous'->'body'->'scoring'->'scores') = 1, '前回の記録に公開済みの結果');
+select t.assert((public.api_dashboard(t.get('p2tok'))->'holes'->>'back_restart')::boolean, '後半ホールの表示を返す');
+reset role;
+set role authenticated;
+select t.login('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+select t.assert(public.api_competition_state(t.get('p2')::uuid)->'overview'->'previous' is not null, '入力画面にも前回の記録');
+-- 前回のコンペの結果を非公開にすると出さない
+select public.api_publish_results(t.get('p1')::uuid, false);
+select t.assert(public.api_competition_state(t.get('p2')::uuid)->'overview'->'previous' = 'null'::jsonb, '非公開にしたら前回の記録は出さない');
+select public.api_publish_results(t.get('p1')::uuid, true);
+-- キーのない保存では変えない
+select public.api_save_competition(t.get('p2')::uuid, t.get('base')::jsonb);
+select t.assert(public.api_get_competition_admin(t.get('p2')::uuid)->>'notice' = '7:30 集合', 'キーがなければお知らせは変えない');
+select t.assert((public.api_get_competition_admin(t.get('p2')::uuid)->>'auto_status')::boolean = false, 'キーがなければ自動切り替えは変えない');
+-- 他人のコンペは前回に選べない
+select t.login('22222222-2222-2222-2222-222222222222', 'b@example.com');
+select t.set('q1', public.api_create_competition('Bのコンペ', t.today() + 5, '')::text);
+select t.expect_err(format('select public.api_save_competition(%L, %L::jsonb)', t.get('q1'), jsonb_build_object('name', 'Bのコンペ', 'event_date', t.today() + 5, 'status', 'preparing', 'previous_compe_id', t.get('p1'))), 'invalid_input', '他人のコンペは前回に選べない');
+select public.api_delete_competition(t.get('q1')::uuid);
+select t.login('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+-- 開催の自動切り替え：開催日を今日にして、定時の処理を動かす
+select public.api_save_competition(t.get('p2')::uuid, t.get('base')::jsonb || jsonb_build_object('event_date', t.today(), 'auto_status', true));
+select t.set('p3', public.api_create_competition('自動なし', t.today(), '')::text);
+select public.api_save_competition(t.get('p3')::uuid, jsonb_build_object('name', '自動なし', 'event_date', t.today(), 'status', 'preparing', 'auto_status', false));
+reset role;
+select t.set('v0', (select version::text from app.competitions where id = t.get('p2')::uuid));
+select app.auto_status('start');
+select t.assert((select status from app.competitions where id = t.get('p2')::uuid) = 'active', '4:15 に準備中なら開催中にする');
+select t.assert((select version::text from app.competitions where id = t.get('p2')::uuid) <> t.get('v0'), '自動切り替えで画面の更新を知らせる');
+select t.assert((select status from app.competitions where id = t.get('p3')::uuid) = 'preparing', '自動切り替えがオフなら変えない');
+select t.assert((select count(*) from app.competitions where status = 'active' and event_date <> t.today() and id = t.get('p1')::uuid) = 0, '開催日でないコンペは変えない');
+select app.auto_status('end');
+select t.assert((select status from app.competitions where id = t.get('p2')::uuid) = 'finished', '22:15 に終了にする');
+select t.assert((select status from app.competitions where id = t.get('p1')::uuid) = 'finished', 'ほかの日のコンペは変えない');
+set role authenticated;
+select t.login('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+-- 前回のコンペを削除すると未選択に戻る
+select public.api_delete_competition(t.get('p1')::uuid);
+select t.assert(public.api_get_competition_admin(t.get('p2')::uuid)->>'previous_compe_id' is null, '前回のコンペを削除したら未選択');
+select public.api_delete_competition(t.get('p2')::uuid);
+select public.api_delete_competition(t.get('p3')::uuid);
+reset role;
+
 \echo '17. 自動削除'
 insert into auth.users (id, email) values ('44444444-4444-4444-4444-444444444444', 'd@example.com');
 insert into app.organizers (id, display_name, email, terms_version, last_login_at)

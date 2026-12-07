@@ -17,3 +17,8 @@
   X-Robots-Tag: noindex, nofollow
 /admin*
   X-Robots-Tag: noindex, nofollow
+# 登録・ログインの画面も検索エンジンに載せない（トップと同じ HTML のため）
+/register*
+  X-Robots-Tag: noindex, nofollow
+/auth/*
+  X-Robots-Tag: noindex, nofollow

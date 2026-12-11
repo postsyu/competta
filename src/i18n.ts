@@ -103,6 +103,10 @@ const ja = {
   noGroup: '組なし',
   groupN: '{n}組',
   // コンペ概要・コース情報・開催の自動切り替え・後半ホール（4.12）
+  removeMemberLabel: '{name}さんを参加者から削除',
+  removeMemberPending: '保存すると削除します',
+  removeMembersConfirm: '{names} を参加者から削除します。この人の罰ゲーム・ドラコン・ニアピンなどの記録も消えて、元に戻せません。保存しますか？',
+  undo: '元に戻す',
   hcPlusKey: '＋ プラスハンデ',
   hcDotKey: '． 小数点',
   overviewTab: '概要',

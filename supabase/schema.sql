@@ -1608,12 +1608,29 @@ end $$;
 
 -- ハンデと結果を保存。p_rows = [{member_id, handicap, front, back, withdrawn}]、p_tobi = 飛び賞の順位（[5, 10] の形）
 drop function if exists public.api_save_scores(uuid, jsonb, int[]);
-create or replace function public.api_save_scores(p_id uuid, p_rows jsonb, p_tobi jsonb default null) returns void
+-- p_remove：結果の画面から削除する参加者の id（コンペ設定で参加者を消すのと同じ。その人の記録も消える）
+drop function if exists public.api_save_scores(uuid, jsonb, jsonb);
+create or replace function public.api_save_scores(p_id uuid, p_rows jsonb, p_tobi jsonb default null,
+                                                  p_remove jsonb default null) returns void
 language plpgsql security definer set search_path = app, public, extensions as $$
-declare c app.competitions; e jsonb; v_front int; v_back int; v_tobi int[];
+declare c app.competitions; e jsonb; v_front int; v_back int; v_tobi int[]; v_remove uuid[];
 begin
   c := app.own_compe(p_id);
   if jsonb_typeof(coalesce(p_rows, 'null')) <> 'array' then perform app.err('invalid_input'); end if;
+  if p_remove is not null and jsonb_typeof(p_remove) <> 'null' then
+    if jsonb_typeof(p_remove) <> 'array' or exists (select 1 from jsonb_array_elements(p_remove) x where jsonb_typeof(x) <> 'string') then
+      perform app.err('invalid_input');
+    end if;
+    begin
+      select coalesce(array_agg((x #>> '{}')::uuid), '{}') into v_remove from jsonb_array_elements(p_remove) x;
+    exception when invalid_text_representation then perform app.err('invalid_input');
+    end;
+    if exists (select 1 from unnest(v_remove) r where not exists (
+         select 1 from app.members m where m.id = r and m.compe_id = c.id)) then
+      perform app.err('invalid_input');
+    end if;
+    delete from app.members where compe_id = c.id and id = any(v_remove);
+  end if;
   for e in select * from jsonb_array_elements(p_rows) loop
     v_front := (e->>'front')::int;
     v_back := (e->>'back')::int;

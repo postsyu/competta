@@ -1558,7 +1558,7 @@ declare c app.competitions; src app.competitions; v_added int := 0; v_updated in
 begin
   c := app.own_compe(p_id);
   create temp table if not exists tmp_hc (name text, handicap numeric, sort int) on commit drop;
-  delete from tmp_hc;
+  delete from tmp_hc where true; -- 本番（Supabase）は WHERE のない DELETE を拒否する（pg-safeupdate）
   if p_source = 'roster' then
     insert into tmp_hc select r.name, r.handicap, r.sort from app.roster r where r.organizer_id = c.owner_id;
   else

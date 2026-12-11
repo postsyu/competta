@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { ApiError, rpc } from '../api';
 import { useSession } from '../auth';
 import { ErrorBox, Link, Loading, Page, Switch, toast } from '../components';
 import GoogleLogin from '../GoogleLogin';
 import { errorMessage, t } from '../i18n';
 import { handicapText, parseHandicap } from '../roster';
+import { HcKeys } from '../HcKeys';
 import { formatDate } from '../stats';
 
 interface ScoreMember {
@@ -63,6 +64,7 @@ export default function Scores({ id }: { id: string }) {
   const { session, ready } = useSession();
   const [data, setData] = useState<ScoresData | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
+  const [hcFocus, setHcFocus] = useState<number | null>(null);
   const [tobi, setTobi] = useState('');
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -272,7 +274,8 @@ export default function Scores({ id }: { id: string }) {
           {rows.map((r, i) => {
             const bad = parseHandicap(r.hc) === undefined;
             return (
-              <div key={r.member_id} className={r.withdrawn ? 'score-row withdrawn' : 'score-row'}>
+              <Fragment key={r.member_id}>
+              <div className={r.withdrawn ? 'score-row withdrawn' : 'score-row'}>
                 <span className="score-name">
                   {r.group !== null && <small className="muted">{r.group}組 </small>}
                   {r.name}
@@ -282,6 +285,8 @@ export default function Scores({ id }: { id: string }) {
                   className={bad ? 'invalid' : ''}
                   inputMode="decimal"
                   value={r.hc}
+                  onFocus={() => setHcFocus(i)}
+                  onBlur={() => setHcFocus((f) => (f === i ? null : f))}
                   onChange={(e) => set(i, { hc: e.target.value })}
                 />
                 <input
@@ -305,6 +310,8 @@ export default function Scores({ id }: { id: string }) {
                   onChange={(e) => set(i, { withdrawn: e.target.checked })}
                 />
               </div>
+              {hcFocus === i && <HcKeys value={r.hc} onChange={(v) => set(i, { hc: v })} />}
+              </Fragment>
             );
           })}
         </div>

@@ -103,6 +103,8 @@ const ja = {
   noGroup: '組なし',
   groupN: '{n}組',
   // コンペ概要・コース情報・開催の自動切り替え・後半ホール（4.12）
+  hcPlusKey: '＋ プラスハンデ',
+  hcDotKey: '． 小数点',
   overviewTab: '概要',
   overviewSettings: 'コンペ概要（開催前の表示）',
   overviewShort: '概要・お知らせ',

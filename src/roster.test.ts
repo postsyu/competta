@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { handicapText, parseHandicap, parseRosterLines } from './roster';
+import { addDot, handicapText, parseHandicap, parseRosterLines, togglePlus } from './roster';
 
 describe('ハンデの名簿', () => {
   it('ハンデの読み取り', () => {
@@ -24,5 +24,22 @@ describe('ハンデの名簿', () => {
       { name: '鈴木', handicap: null },
     ]);
     expect(r.errors.map((e) => e.line)).toEqual([5]);
+  });
+});
+
+describe('ハンデの入力補助', () => {
+  it('「+」を付け外しする', () => {
+    expect(togglePlus('2.0')).toBe('+2.0');
+    expect(togglePlus('+2.0')).toBe('2.0');
+    expect(togglePlus('')).toBe('+');
+  });
+  it('小数点を付ける（2回押しても1つ）', () => {
+    expect(addDot('12')).toBe('12.');
+    expect(addDot('12.4')).toBe('12.4');
+    expect(addDot('')).toBe('0.');
+    expect(addDot('+')).toBe('+0.');
+  });
+  it('カンマの小数点も読める', () => {
+    expect(parseHandicap('12,4')).toBe(12.4);
   });
 });

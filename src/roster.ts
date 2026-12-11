@@ -5,7 +5,23 @@ export interface RosterItem {
 }
 
 const toHalf = (s: string) =>
-  s.replace(/[０-９．＋－]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/ー|−/g, '-');
+  s
+    .replace(/[０-９．＋－，]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/ー|−/g, '-')
+    .replace(/,/g, '.'); // 小数点がカンマのキーボード（地域の設定による）でも読める
+
+/** 入力補助：先頭の「+」（プラスハンデ）を付け外しする */
+export function togglePlus(text: string): string {
+  const s = text.trim();
+  return /^[+＋]/.test(s) ? s.replace(/^[+＋]\s*/, '') : `+${s.replace(/^[-－]/, '')}`;
+}
+
+/** 入力補助：小数点を付ける（もう付いていれば何もしない） */
+export function addDot(text: string): string {
+  const s = text.trim();
+  if (/[.．,，]/.test(s)) return s;
+  return `${s === '' || s === '+' ? `${s}0` : s}.`;
+}
 
 /** 画面で入力したハンデの文字（「12.4」「+2」「＋２．０」）を値に。空は null、読めなければ undefined */
 export function parseHandicap(text: string): number | null | undefined {

@@ -526,3 +526,8 @@ a.btn.block { display: flex; }
 .prev-title { flex: 0 0 9em; color: var(--green-dark); font-weight: 600; }
 .prev-who { flex: 1; }
 .dash-links { margin-top: 4px; }
+
+/* ハンデの入力補助（＋・小数点）。ハンデの欄を選んでいる間だけ、その行の下に出す */
+.hc-keys { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; margin: 2px 0 6px; }
+.hc-keys button { min-height: 40px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: .95rem; color: inherit; }
+.hc-keys button.on { background: var(--green); border-color: var(--green); color: #fff; }

@@ -6,6 +6,7 @@ import GoogleLogin from '../GoogleLogin';
 import { errorMessage, t } from '../i18n';
 import { navigate } from '../router';
 import { handicapText, parseHandicap, parseRosterLines, type RosterItem } from '../roster';
+import { HcKeys } from '../HcKeys';
 
 interface Row {
   key: string;
@@ -20,6 +21,7 @@ export default function Roster() {
   const { session, ready } = useSession();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [max, setMax] = useState(200);
+  const [hcFocus, setHcFocus] = useState<number | null>(null);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bulk, setBulk] = useState('');
@@ -157,11 +159,16 @@ export default function Roster() {
                     inputMode="decimal"
                     placeholder="HC"
                     value={r.hc}
+                    onFocus={() => setHcFocus(i)}
+                    onBlur={() => setHcFocus((f) => (f === i ? null : f))}
                     onChange={(e) => change(rows.map((x, j) => (j === i ? { ...x, hc: e.target.value } : x)))}
                   />
                   <button className="icon-btn" aria-label={t('checklistRemove')} onClick={() => change(rows.filter((_, j) => j !== i))}>
                     ✕
                   </button>
+                  {hcFocus === i && (
+                    <HcKeys value={r.hc} onChange={(v) => change(rows.map((x, j) => (j === i ? { ...x, hc: v } : x)))} />
+                  )}
                 </li>
               ))}
             </ul>

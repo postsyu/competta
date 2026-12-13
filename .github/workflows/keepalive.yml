@@ -1,12 +1,13 @@
-# Supabase の無料プランは1週間の利用が少ないと一時停止するので、毎日2回、軽い問い合わせを送る
+# Supabase の無料プランは1週間の利用が少ないと一時停止するので、3時間おきに軽い問い合わせを送る
 # （2026-12-06：身内版が3日おきの問い合わせでも一時停止されたため、1日2回に変更）
+# （2026-12-13：身内版に1日2回でも警告が来た。GitHub の定時実行は遅れや抜けがあるため、3時間おき・1回10件に増やす）
 # GitHub の Settings → Secrets and variables → Actions → Variables に
 #   VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY（公開用の値）を登録しておく
 name: Keep Supabase awake
 
 on:
   schedule:
-    - cron: '17 3,15 * * *' # 日本時間 12:17 と 0:17
+    - cron: '47 */3 * * *' # 3時間おき
   workflow_dispatch:
 
 permissions:
@@ -22,6 +23,13 @@ jobs:
           KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
         run: |
           if [ -z "$URL" ] || [ -z "$KEY" ]; then echo "Variables が未設定です"; exit 1; fi
-          curl -fsS -X POST "${URL%/}/rest/v1/rpc/api_public_settings" \
-            -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}' > /dev/null
-          echo "ok"
+          ok=0
+          for i in $(seq 1 10); do
+            if curl -fsS -X POST "${URL%/}/rest/v1/rpc/api_public_settings" \
+                 -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}' > /dev/null; then
+              ok=$((ok + 1))
+            fi
+            sleep 2
+          done
+          echo "ok: $ok/10"
+          test "$ok" -ge 1

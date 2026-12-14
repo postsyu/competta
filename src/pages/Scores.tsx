@@ -34,6 +34,7 @@ interface Row {
   front: string;
   back: string;
   withdrawn: boolean;
+  removed: boolean; // 保存のときに参加者から削除する
 }
 interface MyCompe {
   id: string;
@@ -50,6 +51,7 @@ const toRows = (d: ScoresData): Row[] =>
     front: m.front?.toString() ?? '',
     back: m.back?.toString() ?? '',
     withdrawn: m.withdrawn,
+    removed: false,
   }));
 
 const scoreOf = (s: string): number | null | undefined => {
@@ -119,7 +121,8 @@ export default function Scores({ id }: { id: string }) {
 
   async function save() {
     const out: { member_id: string; handicap: number | null; front: number | null; back: number | null; withdrawn: boolean }[] = [];
-    for (const r of rows) {
+    const removed = rows.filter((r) => r.removed);
+    for (const r of rows.filter((x) => !x.removed)) {
       const h = parseHandicap(r.hc);
       const f = scoreOf(r.front);
       const b = scoreOf(r.back);
@@ -135,7 +138,11 @@ export default function Scores({ id }: { id: string }) {
     if (tobiList.some((n) => !Number.isInteger(n) || n < 2 || n > 100) || tobiList.length > 20) {
       return toast(t('tobiInvalid'), 'error');
     }
-    await run(() => rpc('api_save_scores', { p_id: id, p_rows: out, p_tobi: tobiList }), t('saved'));
+    if (removed.length && !window.confirm(t('removeMembersConfirm', { names: removed.map((r) => r.name).join('、') }))) return;
+    await run(
+      () => rpc('api_save_scores', { p_id: id, p_rows: out, p_tobi: tobiList, p_remove: removed.map((r) => r.member_id) }),
+      t('saved'),
+    );
   }
 
   async function copy() {
@@ -275,8 +282,30 @@ export default function Scores({ id }: { id: string }) {
             const bad = parseHandicap(r.hc) === undefined;
             return (
               <Fragment key={r.member_id}>
+              {r.removed ? (
+                <div className="score-row removed">
+                  <span className="score-name">
+                    {r.group !== null && <small className="muted">{r.group}組 </small>}
+                    <s>{r.name}</s>
+                  </span>
+                  <span className="removed-note">
+                    {t('removeMemberPending')}
+                    <button type="button" className="link-btn" onClick={() => set(i, { removed: false })}>
+                      {t('undo')}
+                    </button>
+                  </span>
+                </div>
+              ) : (
               <div className={r.withdrawn ? 'score-row withdrawn' : 'score-row'}>
                 <span className="score-name">
+                  <button
+                    type="button"
+                    className="row-del"
+                    aria-label={t('removeMemberLabel', { name: r.name })}
+                    onClick={() => set(i, { removed: true })}
+                  >
+                    ✕
+                  </button>
                   {r.group !== null && <small className="muted">{r.group}組 </small>}
                   {r.name}
                 </span>
@@ -310,7 +339,8 @@ export default function Scores({ id }: { id: string }) {
                   onChange={(e) => set(i, { withdrawn: e.target.checked })}
                 />
               </div>
-              {hcFocus === i && <HcKeys value={r.hc} onChange={(v) => set(i, { hc: v })} />}
+              )}
+              {!r.removed && hcFocus === i && <HcKeys value={r.hc} onChange={(v) => set(i, { hc: v })} />}
               </Fragment>
             );
           })}

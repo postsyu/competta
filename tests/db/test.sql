@@ -506,6 +506,12 @@ select t.assert((public.api_scores(t.get('sc1')::uuid)->'tobi') = '[5, 10]'::jso
 select t.expect_err(format($$select public.api_save_scores(%L, jsonb_build_array(jsonb_build_object('member_id', %L, 'front', 100)))$$, t.get('sc1'), t.get('m_yamada')), 'invalid_score', '打数は99まで');
 select t.expect_err(format($$select public.api_save_scores(%L, '[]', '[1]')$$, t.get('sc1')), 'invalid_input', '飛び賞は2位以上');
 select t.expect_err(format($$select public.api_save_scores(%L, jsonb_build_array(jsonb_build_object('member_id', %L, 'front', 40)))$$, t.get('sc2'), t.get('m_yamada')), 'invalid_input', '別のコンペの参加者には保存できない');
+-- 結果の画面から参加者を削除
+select t.set('m2_del', (select x->>'member_id' from jsonb_array_elements(public.api_scores(t.get('sc2')::uuid)->'members') x where x->>'name' = '鈴木'));
+select t.expect_err(format($$select public.api_save_scores(%L, '[]', null, jsonb_build_array(%L))$$, t.get('sc2'), t.get('m_yamada')), 'invalid_input', '別のコンペの参加者は削除できない');
+select t.expect_err(format($$select public.api_save_scores(%L, '[]', null, '["abc"]')$$, t.get('sc2')), 'invalid_input', '不正な id は削除できない');
+select public.api_save_scores(t.get('sc2')::uuid, '[]', null, jsonb_build_array(t.get('m2_del')));
+select t.assert(jsonb_array_length(public.api_scores(t.get('sc2')::uuid)->'members') = 3, '結果の画面から参加者を削除');
 -- 公開前：ダッシュボードにハンデは出るが結果は出ない
 select t.set('sc1_pub', public.api_get_competition_admin(t.get('sc1')::uuid)->>'public_token');
 select t.login(null);

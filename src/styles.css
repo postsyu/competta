@@ -534,3 +534,11 @@ a.btn.block { display: flex; }
 .hc-keys { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; margin: 2px 0 6px; }
 .hc-keys button { min-height: 40px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: .95rem; color: inherit; }
 .hc-keys button.on { background: var(--green); border-color: var(--green); color: #fff; }
+
+/* 結果の画面：参加者の削除（✕ で削除予定にして、保存で削除） */
+.score-name { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.row-del { flex: 0 0 auto; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: .85rem; cursor: pointer; }
+.row-del:active { background: var(--line); }
+.score-row.removed { min-height: 44px; }
+.score-row.removed .score-name { color: var(--muted); }
+.removed-note { grid-column: 2 / -1; font-size: .85rem; color: var(--muted); display: flex; gap: 8px; align-items: center; justify-content: flex-end; }

@@ -558,7 +558,7 @@ a.btn.block { display: flex; }
 .start-row:first-child { border-top: 0; }
 .start-row h2 + .btn { margin-top: 10px !important; }
 .start-row h2 { margin: 0; font-size: 1.05rem; }
-.start-row p { text-wrap: balance; margin: 4px 0 10px; font-size: .9rem; color: #4a5550; }
+.start-row p { margin: 4px 0 10px; font-size: .9rem; color: #4a5550; }
 .start-row:last-child p { margin-bottom: 0; }
 .start-row .btn.block { display: flex; align-items: center; justify-content: center; max-width: 320px; margin: 0 auto; }
 .start-sub { display: inline-block; margin-top: 8px; font-size: .82rem; }

@@ -1,6 +1,7 @@
 import { Link, Page } from './components';
 import { t } from './i18n';
 import { match, useRoute } from './router';
+import About from './pages/About';
 import Account from './pages/Account';
 import Admin from './pages/Admin';
 import AuthCallback from './pages/AuthCallback';
@@ -39,6 +40,7 @@ export default function App() {
 
   if (match('/', path)) return <Top />;
   if (match('/demo', path)) return <Demo />;
+  if (match('/about', path)) return <About />;
   if (match('/auth/callback', path)) return <AuthCallback />;
   if (match('/register', path)) return <Register />;
   if (match('/my', path)) return <My />;

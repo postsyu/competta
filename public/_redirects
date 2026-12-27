@@ -1,0 +1,10 @@
+# アプリの画面（ログイン後・招待URL・ダッシュボードなど）は app.html を返す（URL は変わらない）
+# 画面のパスを増やしたらここにも足す（src/redirects.test.ts で確認）
+/auth/callback /app 200
+/register /app 200
+/my /app 200
+/my/* /app 200
+/c/* /app 200
+/j/* /app 200
+/d/* /app 200
+/admin /app 200

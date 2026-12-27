@@ -1,0 +1,12 @@
+// Cloudflare Workers の静的ファイル配信の設定（npx wrangler deploy が読む）
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "competta",
+  "compatibility_date": "2026-12-17",
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./dist",
+    // 存在しない URL は 404.html（ステータス 404）。アプリの画面は public/_redirects で app.html に割り当てる
+    "not_found_handling": "404-page"
+  }
+}

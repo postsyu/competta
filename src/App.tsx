@@ -14,6 +14,7 @@ import Scores from './pages/Scores';
 import CompeInput from './pages/CompeInput';
 import Legal from './pages/Legal';
 import Dashboard from './pages/Dashboard';
+import Demo from './pages/Demo';
 import Join from './pages/Join';
 import Logs from './pages/Logs';
 import My from './pages/My';
@@ -37,6 +38,7 @@ export default function App() {
   const path = useRoute();
 
   if (match('/', path)) return <Top />;
+  if (match('/demo', path)) return <Demo />;
   if (match('/auth/callback', path)) return <AuthCallback />;
   if (match('/register', path)) return <Register />;
   if (match('/my', path)) return <My />;

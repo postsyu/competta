@@ -168,6 +168,10 @@ def build_index() -> None:
 <a href="player.html"><strong>参加者向けクイックガイド</strong>招待URLを開いて、名前を選んで入力するまで</a>
 <a href="manual.html"><strong>利用マニュアル</strong>すべての機能と、困ったときの対処</a>
 </div>
+<h2>触って試す</h2>
+<div class="hub">
+<a href="/demo"><strong>登録せずに試せるサンプルコンペ</strong>入力・ダッシュボード・表彰式を、架空のコンペで動かせます</a>
+</div>
 <h2 id="articles">読み物</h2>
 <div class="hub">
 <a href="kanji.html"><strong>ゴルフコンペ幹事の段取りガイド</strong>2か月前の準備から当日の進行、後日のお礼まで</a>
@@ -187,7 +191,7 @@ if __name__ == '__main__':
         build(n, t)
     build_index()
     # 検索エンジン向けのサイトマップ（ログイン不要で読めるページだけ）
-    urls = ['/', '/help/', *[f'/help/{n}' for n in {**PAGES, **ARTICLES}], '/terms', '/privacy']
+    urls = ['/', '/demo', '/help/', *[f'/help/{n}' for n in {**PAGES, **ARTICLES}], '/terms', '/privacy']
     (ROOT / 'public' / 'sitemap.xml').write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         + ''.join(f'  <url><loc>{SITE}{u}</loc></url>\n' for u in urls) + '</urlset>\n', encoding='utf-8')

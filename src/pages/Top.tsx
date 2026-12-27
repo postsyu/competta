@@ -59,6 +59,11 @@ export default function Top() {
           <li>{t('badgeNoApp')}</li>
         </ul>
         {login}
+        <p className="hero-demo">
+          <Link href="/demo" className="btn">
+            {t('tryDemo')}
+          </Link>
+        </p>
         {!session && (
           <p className="hero-note">
             <a href="#google">{t('heroGoogleNote')}</a>
@@ -108,6 +113,11 @@ export default function Top() {
               </figure>
             ))}
           </div>
+          <p className="center">
+            <Link href="/demo" className="btn">
+              {t('tryDemoLong')}
+            </Link>
+          </p>
         </section>
 
         <AdSlot />

@@ -97,10 +97,11 @@ function seoPages(): Plugin {
 }
 
 // Cloudflare（Workers の静的ファイル配信）で独自ドメインの直下（https://golfcompetta.com/）に公開する
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, isSsrBuild }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
   return {
-    plugins: [react(), adsense((env.VITE_ADSENSE_CLIENT ?? '').trim()), seoPages()],
+    // scripts/prerender.mjs の書き出し用ビルド（SSR）では、HTML を扱うプラグインは使わない
+    plugins: isSsrBuild ? [react()] : [react(), adsense((env.VITE_ADSENSE_CLIENT ?? '').trim()), seoPages()],
     base: '/',
     server: { port: 5173, strictPort: true },
   };

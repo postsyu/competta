@@ -47,37 +47,54 @@ export default function Top() {
     rpc<PublicSettings>('api_public_settings').then(setSettings, () => setSettings(null));
   }, []);
 
-  const login = session ? (
-    <Link href="/my" className="btn big">
-      {t('toMyPage')}
-    </Link>
-  ) : (
-    <GoogleLogin next={'/my'} className="btn big" />
-  );
-
   return (
     <div className="page">
+      {/* 緑の部分は説明だけ。押せるものは、その下の白い枠に「誰が押すか」で分けて置く */}
       <section className="hero">
         <div className="login-logo">⛳</div>
         <h1>{t('appName')}</h1>
         <p>{t('tagline')}</p>
-        <ul className="hero-badges">
+        <ul className="hero-points">
           <li>{t('badgeFree')}</li>
           <li>{t('badgeNoSignup')}</li>
           <li>{t('badgeNoApp')}</li>
         </ul>
-        {login}
-        <p className="hero-demo">
-          <Link href="/demo" className="btn">
-            {t('tryDemo')}
-          </Link>
-        </p>
-        {!session && (
-          <p className="hero-note">
-            <a href="#google">{t('heroGoogleNote')}</a>
-          </p>
+      </section>
+      <section className="start">
+        {session ? (
+          <div className="start-row">
+            <h2>{t('startLoggedIn')}</h2>
+            <Link href="/my" className="btn primary big block">
+              {t('toMyPage')}
+            </Link>
+            <Link href="/demo" className="link start-sub">
+              {t('tryDemoLong')} ›
+            </Link>
+          </div>
+        ) : (
+          <>
+            <div className="start-row">
+              <h2>{t('startFirst')}</h2>
+              <p>{t('startFirstD')}</p>
+              <Link href="/demo" className="btn primary big block">
+                {t('tryDemo')} ›
+              </Link>
+            </div>
+            <div className="start-row">
+              <h2>{t('startOrganizer')}</h2>
+              <p>{t('startOrganizerD')}</p>
+              {settings && !settings.recruiting_open && <p className="notice">{t('recruitingClosed')}</p>}
+              <GoogleLogin next={'/my'} className="btn big" />
+              <a href="#google" className="link start-sub">
+                {t('heroGoogleNote')}
+              </a>
+            </div>
+            <div className="start-row">
+              <h2>{t('startPlayer')}</h2>
+              <p>{t('startPlayerD')}</p>
+            </div>
+          </>
         )}
-        {settings && !settings.recruiting_open && !session && <p className="notice">{t('recruitingClosed')}</p>}
       </section>
       <main className="content">
         <section className="card manga">

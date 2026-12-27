@@ -2,7 +2,8 @@ import { useEffect, useState, type MouseEvent } from 'react';
 
 /**
  * パス方式のルーティング（例：/c/xxxx）。
- * Cloudflare Pages は存在しないパスにも index.html を返すので、再読み込みしても画面が開ける
+ * アプリの画面のパスは public/_redirects で app.html に割り当てている（再読み込みしても開ける）。
+ * 画面のパスを増やすときは _redirects にも足すこと。それ以外の存在しないパスは 404.html になる
  */
 const EVENT = 'competta-route';
 

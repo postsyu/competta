@@ -14,7 +14,7 @@
 | 役割 | 使っているもの |
 | --- | --- |
 | 画面 | Vite + React + TypeScript（パス方式のルーティング） |
-| 公開先 | Cloudflare Pages（main への push で自動デプロイ） |
+| 公開先 | Cloudflare Workers の静的ファイル配信（`wrangler.jsonc`。main への push で自動デプロイ） |
 | データ・ログイン | Supabase（無料プラン）。主催者は Supabase Auth の Google ログイン |
 
 ## データベース
@@ -51,6 +51,13 @@ npm run dev                  # http://localhost:5173
 npm test                     # 単体テスト
 npm run test:db              # データベースの権限テスト（PostgreSQL 15 以上が必要）
 ```
+
+## 画面のURLと書き出し
+
+- `npm run build` は、トップ（`/`）とサンプルページ（`/demo`）の本文を HTML に書き出します（`scripts/prerender.mjs`）。JavaScript を動かさなくても内容が読めます
+- アプリの画面（`/c/…`、`/my` など）は `public/_redirects` で空の `app.html` に割り当てています。**画面のパスを増やしたら `_redirects` にも足してください**（足し忘れるとテストが失敗します）
+- それ以外の存在しない URL は `public/404.html`（ステータス 404）になります
+- 公開時と同じ動きを手元で確かめるには、ビルド後に `npx wrangler dev`
 
 ## ヘルプ
 

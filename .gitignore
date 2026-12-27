@@ -18,3 +18,4 @@ backups/
 
 # バックアップ（docs/backup.md）。暗号化したものも入れない
 *.gpg
+.wrangler

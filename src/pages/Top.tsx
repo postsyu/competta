@@ -30,6 +30,14 @@ const FAQ = [
   ['faqDeviceQ', 'faqDeviceA'],
 ] as const;
 
+const ARTICLES = [
+  ['live', 'artLiveT', 'artLiveD'],
+  ['kanji', 'artKanjiT', 'artKanjiD'],
+  ['annai', 'artAnnaiT', 'artAnnaiD'],
+  ['rules', 'artRulesT', 'artRulesD'],
+  ['hyosho', 'artHyoshoT', 'artHyoshoD'],
+] as const;
+
 /** トップページ（サービス紹介・Googleでログイン）。F-34 */
 export default function Top() {
   const { session } = useSession();
@@ -202,6 +210,21 @@ export default function Top() {
           </div>
         </section>
 
+        <section className="card">
+          <h2>{t('articles')}</h2>
+          <p className="muted small-text">{t('articlesLead')}</p>
+          <ul className="article-list">
+            {ARTICLES.map(([slug, title, desc]) => (
+              <li key={slug}>
+                <a href={`/help/${slug}`}>
+                  <strong>{t(title)}</strong>
+                  <span>{t(desc)}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+
         {!session && (
           <section className="card center cta">
             <h2>{t('ctaTitle')}</h2>
@@ -212,8 +235,6 @@ export default function Top() {
 
         <p className="center">
           <a href="/help/">{t('quickGuide')}</a>
-          {'　'}
-          <a href="/help/#articles">{t('articles')}</a>
         </p>
         <AdSlot />
         {settings?.contact_url && (

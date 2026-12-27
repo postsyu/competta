@@ -66,6 +66,7 @@ export function Footer() {
   return (
     <footer className="site-footer">
       <a href="/help/">{t('quickGuide')}</a>
+      <Link href="/about">{t('aboutLink')}</Link>
       <Link href="/terms">{t('terms')}</Link>
       <Link href="/privacy">{t('privacy')}</Link>
     </footer>

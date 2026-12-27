@@ -24,8 +24,29 @@ PAGES = {
 
 # 読み物（ゴルフコンペの進め方などの記事）。ナビは記事どうしを並べる
 ARTICLES = {
+    'live': '途中経過の見せ方',
     'kanji': '幹事の段取り',
+    'annai': '案内文の例文',
     'rules': 'おまけルール集',
+    'hyosho': '表彰式の台本',
+}
+
+# 読み物の（公開日, 更新日）。原稿の中身を直したら更新日も変える
+DATES = {
+    'live': ('2026-12-28', '2026-12-28'),
+    'kanji': ('2026-11-29', '2026-12-28'),
+    'annai': ('2026-12-28', '2026-12-28'),
+    'rules': ('2026-11-29', '2026-12-28'),
+    'hyosho': ('2026-12-28', '2026-12-28'),
+}
+
+# 読み物の一覧に出す見出しと説明
+CARDS = {
+    'live': ('離れた組とも盛り上がる、途中経過の見せ方', '英語禁止ホールとニアピン・ドラコンで、実際に盛り上がった場面から'),
+    'kanji': ('ゴルフコンペ幹事の段取りガイド', '2か月前の準備から当日の進行、後日のお礼まで'),
+    'annai': ('そのまま使える案内文の例文集', 'お誘い、出欠の確認、組合せ、前日、お礼'),
+    'rules': ('コンペを盛り上げる「おまけ」ルール集', 'ドラコン・ニアピン・オリンピック・罰ゲーム'),
+    'hyosho': ('表彰式の進め方と司会の台本', '発表の順番、読み上げる言葉、困ったときの決め方'),
 }
 
 TEMPLATE = """<!doctype html>
@@ -75,6 +96,9 @@ blockquote {{ margin:16px 0; padding:12px 16px; background:#fff7e0; border-left:
 blockquote p {{ margin:0; }}
 .ad {{ margin:32px 0 0; min-height:120px; }}
 .ad small {{ display:block; color:var(--muted); font-size:.75rem; }}
+.byline {{ color:var(--muted); font-size:.85rem; margin:0 0 16px; }}
+pre {{ background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 14px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:.9rem; line-height:1.7; }}
+pre code {{ font-family:inherit; }}
 .back {{ display:block; text-align:center; margin:40px 0 0; padding:14px; background:var(--green); color:#fff;
   border-radius:12px; font-weight:700; text-decoration:none; }}
 </style>
@@ -88,7 +112,7 @@ blockquote p {{ margin:0; }}
 {body}
 {ad}
 <a class="back" href="/">Competta のトップへ</a>
-<p class="foot"><a href="/terms">利用規約</a>　<a href="/privacy">プライバシーポリシー</a></p>
+<p class="foot"><a href="/about">運営者について</a>　<a href="/terms">利用規約</a>　<a href="/privacy">プライバシーポリシー</a></p>
 </main>
 </body>
 </html>
@@ -115,21 +139,36 @@ def finish(page: str, path: str) -> str:
     return page.replace('</head>', f'<link rel="canonical" href="{SITE}{path}">\n</head>', 1)
 
 
+def cards_html(names) -> str:
+    return '<div class="hub">\n' + '\n'.join(
+        f'<a href="{n}.html"><strong>{html.escape(CARDS[n][0])}</strong>{html.escape(CARDS[n][1])}</a>' for n in names
+    ) + '\n</div>'
+
+
 def build(name: str, title: str) -> None:
-    md = markdown.Markdown(extensions=['tables', 'toc', 'attr_list'], extension_configs={'toc': {'toc_depth': '1-2'}})
+    md = markdown.Markdown(extensions=['tables', 'toc', 'attr_list', 'fenced_code'], extension_configs={'toc': {'toc_depth': '1-2'}})
     body = md.convert((SRC / f'{name}.md').read_text(encoding='utf-8'))
     # 横に長い表はスクロールできるように包む
     body = re.sub(r'<table>', '<div class="table-wrap"><table>', body).replace('</table>', '</table></div>')
     # 長いマニュアルは最初の見出しの直後に目次を入れる
     if name == 'manual':
         body = body.replace('</h1>', '</h1>\n<div class="toc"><strong>目次</strong>' + toc_html(md.toc_tokens) + '</div>', 1)
+    if name in ARTICLES:
+        # 見出しの直後に書き手と日付、本文の最後にほかの読み物を入れる
+        pub, upd = DATES[name]
+        jp = lambda d: '{}年{}月{}日'.format(*map(int, d.split('-')))
+        line = f'文：<a href="/about">Competta運営事務局</a>　公開：<time datetime="{pub}">{jp(pub)}</time>'
+        if upd != pub:
+            line += f'　更新：<time datetime="{upd}">{jp(upd)}</time>'
+        body = body.replace('</h1>', f'</h1>\n<p class="byline">{line}</p>', 1)
+        body += '\n<h2>ほかの読み物</h2>\n' + cards_html([n for n in ARTICLES if n != name])
     group = ARTICLES if name in ARTICLES else PAGES
     nav = ' '.join(
         f'<a href="{n}.html"{" class=on" if n == name else ""}>{html.escape(t)}</a>' for n, t in group.items()
     )
     desc = DESCRIPTIONS.get(name, '')
     (OUT / f'{name}.html').write_text(
-        finish(TEMPLATE.format(title=html.escape(title), nav=nav, body=body, desc=html.escape(desc), ad=ad_html()),
+        finish(TEMPLATE.format(title=html.escape(CARDS[name][0] if name in CARDS else title), nav=nav, body=body, desc=html.escape(desc), ad=ad_html()),
                f'/help/{name}'), encoding='utf-8')
 
 
@@ -154,6 +193,9 @@ DESCRIPTIONS = {
     'player': 'Competta の参加者向けクイックガイド。招待URLを開いて名前を選び、罰ゲーム・ドラコン・ニアピン・オリンピックを入力する方法。',
     'manual': 'Competta の利用マニュアル。参加者の入力方法、オリンピックのルール、主催者のコンペ設定、データの保存期間まで。',
     'kanji': 'ゴルフコンペの幹事をはじめて任された人へ。日程とコース選び、案内と出欠、組合せ、賞品、当日の進行、表彰式までの段取りを順番に解説。',
+    'live': '英語禁止ホールの回数や、ニアピン・ドラコンの今のトップをラウンド中に共有すると、離れた組とも盛り上がれます。実際のコンペでの場面と、取り入れるコツ、気配りを紹介。',
+    'annai': 'ゴルフコンペの案内文の例文集。お誘いと出欠の確認、組合せとルール、前日の確認、お礼まで、LINEやメールに貼り付けて使えます。',
+    'hyosho': 'ゴルフコンペの表彰式の進め方。準備すること、発表の順番、そのまま読める司会の台本、同点や重複受賞の決め方をまとめました。',
     'rules': 'ドラコン・ニアピン・オリンピック・罰ゲームなど、ゴルフコンペを盛り上げる「おまけ」のルールと、当日もめないための決め方。',
 }
 
@@ -173,10 +215,7 @@ def build_index() -> None:
 <a href="/demo"><strong>登録せずに試せるサンプルコンペ</strong>入力・ダッシュボード・表彰式を、架空のコンペで動かせます</a>
 </div>
 <h2 id="articles">読み物</h2>
-<div class="hub">
-<a href="kanji.html"><strong>ゴルフコンペ幹事の段取りガイド</strong>2か月前の準備から当日の進行、後日のお礼まで</a>
-<a href="rules.html"><strong>コンペを盛り上げる「おまけ」ルール集</strong>ドラコン・ニアピン・オリンピック・罰ゲーム</a>
-</div>'''
+''' + cards_html(ARTICLES)
     nav = ' '.join(f'<a href="{n}.html">{html.escape(t)}</a>' for n, t in PAGES.items())
     (OUT / 'index.html').write_text(
         finish(TEMPLATE.format(title='使い方', nav=nav, body=body, desc=html.escape(DESCRIPTIONS['index']), ad=''),
@@ -191,7 +230,7 @@ if __name__ == '__main__':
         build(n, t)
     build_index()
     # 検索エンジン向けのサイトマップ（ログイン不要で読めるページだけ）
-    urls = ['/', '/demo', '/help/', *[f'/help/{n}' for n in {**PAGES, **ARTICLES}], '/terms', '/privacy']
+    urls = ['/', '/demo', '/help/', *[f'/help/{n}' for n in {**PAGES, **ARTICLES}], '/about', '/terms', '/privacy']
     (ROOT / 'public' / 'sitemap.xml').write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         + ''.join(f'  <url><loc>{SITE}{u}</loc></url>\n' for u in urls) + '</urlset>\n', encoding='utf-8')
